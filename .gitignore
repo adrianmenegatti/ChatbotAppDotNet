@@ -55,3 +55,8 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Local configuration and Rider settings
+ChatbotAppDotNet.Cli/appsettings.Development.json
+.idea/
+*.DotSettings.user
