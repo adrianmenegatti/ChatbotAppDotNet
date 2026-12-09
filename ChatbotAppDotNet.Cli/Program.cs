@@ -29,16 +29,23 @@ try
 
     Console.WriteLine("Welcome to Chatbot!");
     Console.WriteLine();
-    Console.WriteLine("Please enter your prompt or type 'exit' to exit...");
-    var prompt = Console.ReadLine()?.Trim();
-    cancellation.Token.ThrowIfCancellationRequested();
-    if (string.IsNullOrWhiteSpace(prompt) || string.Equals(prompt, "exit", StringComparison.OrdinalIgnoreCase))
-        return 0;
-
+    Console.WriteLine("Enter a message or type 'exit' to end the conversation.");
+    // Reuse the same service for every turn in this console session.
     var chatService = host.Services.GetRequiredService<IChatService>();
-    var response = await chatService.ChatAsync(prompt, cancellation.Token);
-    Console.WriteLine(response);
-    return 0;
+    while (true)
+    {
+        Console.Write("You: ");
+        var prompt = Console.ReadLine()?.Trim();
+        cancellation.Token.ThrowIfCancellationRequested();
+        if (prompt is null || string.Equals(prompt, "exit", StringComparison.OrdinalIgnoreCase))
+            return 0;
+        if (string.IsNullOrWhiteSpace(prompt))
+            continue;
+
+        var response = await chatService.ChatAsync(prompt, cancellation.Token);
+        Console.WriteLine($"Assistant: {response}");
+        Console.WriteLine();
+    }
 }
 catch (OptionsValidationException exception)
 {

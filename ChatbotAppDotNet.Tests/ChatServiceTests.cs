@@ -35,7 +35,7 @@ public sealed class ChatServiceTests
     }
 
     [Fact]
-    public async Task ChatAsync_DoesNotCarryHistoryBetweenRequests()
+    public async Task ChatAsync_IncludesPreviousUserAndAssistantMessages()
     {
         var factory = new FakeFactory();
         var service = new ChatService(factory);
@@ -44,9 +44,12 @@ public sealed class ChatServiceTests
 
         Assert.Equal(2, factory.Clients.Count);
         var secondRequest = Assert.Single(factory.Clients[1].Requests);
-        Assert.Equal(2, secondRequest.Count);
-        Assert.Equal("Second question", secondRequest[1].Text);
-        Assert.DoesNotContain(secondRequest, message => message.Text == "First question");
+        Assert.Equal(new[] { ChatRole.System, ChatRole.User, ChatRole.Assistant, ChatRole.User },
+            secondRequest.Select(message => message.Role));
+        Assert.Equal("First question", secondRequest[1].Text);
+        Assert.Equal("4", secondRequest[2].Text);
+        Assert.Equal("Second question", secondRequest[3].Text);
+        Assert.Equal(2, Assert.Single(factory.Clients[0].Requests).Count);
     }
 
     [Fact]
@@ -77,10 +80,53 @@ public sealed class ChatServiceTests
         Assert.True(Assert.Single(factory.Clients).Disposed);
     }
 
+    [Fact]
+    public async Task ChatAsync_KeepsDifferentSessionsIsolated()
+    {
+        var factory = new FakeFactory();
+        await new ChatService(factory).ChatAsync("Private first session");
+        await new ChatService(factory).ChatAsync("New session");
+
+        var request = Assert.Single(factory.Clients[1].Requests);
+        Assert.Equal(2, request.Count);
+        Assert.Equal("New session", request[1].Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChatAsync_DoesNotRetainFailedOrCancelledTurns(bool cancel)
+    {
+        var factory = new FakeFactory();
+        var service = new ChatService(factory);
+        await service.ChatAsync("Successful question");
+        using var cancellation = new CancellationTokenSource();
+        if (cancel)
+        {
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => service.ChatAsync("Failed question", cancellation.Token));
+        }
+        else
+        {
+            factory.Failure = new HttpRequestException("Unavailable");
+            await Assert.ThrowsAsync<HttpRequestException>(() => service.ChatAsync("Failed question"));
+            factory.Failure = null;
+        }
+
+        await service.ChatAsync("Retry question");
+        var request = Assert.Single(factory.Clients[2].Requests);
+        Assert.Equal(4, request.Count);
+        Assert.Equal("Successful question", request[1].Text);
+        Assert.Equal(ChatRole.Assistant, request[2].Role);
+        Assert.Equal("Retry question", request[3].Text);
+        Assert.DoesNotContain(request, message => message.Text == "Failed question");
+    }
+
     private sealed class FakeFactory : ILlmClientFactory
     {
         public List<FakeClient> Clients { get; } = [];
-        public Exception? Failure { get; init; }
+        public Exception? Failure { get; set; }
         public IChatClient CreateChatClient()
         {
             var client = new FakeClient { Failure = Failure };
@@ -94,7 +140,7 @@ public sealed class ChatServiceTests
         public List<List<ChatMessage>> Requests { get; } = [];
         public CancellationToken Token { get; private set; }
         public bool Disposed { get; private set; }
-        public Exception? Failure { get; init; }
+        public Exception? Failure { get; set; }
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
             ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
