@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ChatbotAppDotNet.Infrastructure/ChatbotAppDotNet.Infrastructure.csproj" />
+    <ProjectReference Include="../ChatbotAppDotNet.Contracts/ChatbotAppDotNet.Contracts.csproj" />
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+</Project>

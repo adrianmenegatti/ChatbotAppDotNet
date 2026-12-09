@@ -23,7 +23,7 @@
     </ItemGroup>
 
     <ItemGroup>
-      <ProjectReference Include="..\ChatbotAppDotNet.Infrastructure\ChatbotAppDotNet.Infrastructure.csproj" />
+      <ProjectReference Include="..\ChatbotAppDotNet.Contracts\ChatbotAppDotNet.Contracts.csproj" />
     </ItemGroup>
 
 </Project>

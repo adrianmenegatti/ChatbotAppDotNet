@@ -13,6 +13,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <ProjectReference Include="../ChatbotAppDotNet.Infrastructure/ChatbotAppDotNet.Infrastructure.csproj" />
+    <ProjectReference Include="../ChatbotAppDotNet.Api/ChatbotAppDotNet.Api.csproj" />
+    <ProjectReference Include="../ChatbotAppDotNet.Cli/ChatbotAppDotNet.Cli.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

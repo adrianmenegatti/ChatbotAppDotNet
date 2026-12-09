@@ -1,10 +1,6 @@
-using System.ClientModel;
-using ChatbotAppDotNet.Application.Services;
-using ChatbotAppDotNet.Infrastructure.Configuration;
-using ChatbotAppDotNet.Infrastructure.Services;
-using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
+using ChatbotAppDotNet.Cli.Services;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 
 using var cancellation = new CancellationTokenSource();
 ConsoleCancelEventHandler cancelHandler = (_, e) =>
@@ -17,21 +13,22 @@ Console.CancelKeyPress += cancelHandler;
 try
 {
     var builder = Host.CreateApplicationBuilder(args);
-    builder.Services.AddOptions<LlmOptions>()
-        .Bind(builder.Configuration.GetSection(LlmOptions.SectionName));
-    builder.Services.AddSingleton<IValidateOptions<LlmOptions>, LlmOptionsValidator>();
-    builder.Services.AddTransient<ILlmClientFactory, LlmClientFactory>();
-    builder.Services.AddTransient<IChatService, ChatService>();
-
-    using var host = builder.Build();
-    // Resolve options now so configuration errors are reported before accepting input.
-    _ = host.Services.GetRequiredService<IOptions<LlmOptions>>().Value;
-
+    var baseUrl = builder.Configuration["ChatApi:BaseUrl"];
+    if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var address)
+        || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
+    {
+        Console.Error.WriteLine("Configuration error: ChatApi:BaseUrl must be an absolute HTTP or HTTPS URL.");
+        return 1;
+    }
+    using var httpClient = new HttpClient
+    {
+        BaseAddress = new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
+        Timeout = TimeSpan.FromMinutes(2)
+    };
+    var api = new ChatApiClient(httpClient);
+    Guid? conversationId = null;
     Console.WriteLine("Welcome to Chatbot!");
-    Console.WriteLine();
     Console.WriteLine("Enter a message or type 'exit' to end the conversation.");
-    // Reuse the same service for every turn in this console session.
-    var chatService = host.Services.GetRequiredService<IChatService>();
     while (true)
     {
         Console.Write("You: ");
@@ -39,27 +36,38 @@ try
         cancellation.Token.ThrowIfCancellationRequested();
         if (prompt is null || string.Equals(prompt, "exit", StringComparison.OrdinalIgnoreCase))
             return 0;
-        if (string.IsNullOrWhiteSpace(prompt))
+        if (string.IsNullOrWhiteSpace(prompt)) continue;
+        if (prompt.Length > 16000)
+        {
+            Console.Error.WriteLine("Messages must be at most 16000 characters.");
             continue;
+        }
 
-        var response = await chatService.ChatAsync(prompt, cancellation.Token);
-        Console.WriteLine($"Assistant: {response}");
+        if (conversationId is null)
+        {
+            var conversation = await api.CreateConversationAsync(cancellation.Token);
+            conversationId = conversation.Id;
+        }
+        var reply = await api.SendAsync(conversationId.Value, prompt, cancellation.Token);
+        Console.WriteLine($"Assistant: {reply}");
         Console.WriteLine();
     }
 }
-catch (OptionsValidationException exception)
-{
-    Console.Error.WriteLine($"Configuration error: {string.Join(" ", exception.Failures)}");
-    return 1;
-}
 catch (OperationCanceledException)
 {
-    Console.Error.WriteLine("Request cancelled.");
-    return 130;
+    Console.Error.WriteLine(cancellation.IsCancellationRequested ? "Request cancelled." : "The API request timed out.");
+    return cancellation.IsCancellationRequested ? 130 : 1;
 }
-catch (Exception exception) when (exception is ClientResultException or HttpRequestException or AggregateException)
+catch (HttpRequestException exception)
 {
-    Console.Error.WriteLine("The request failed. Check your connection, endpoint, API key, and model configuration.");
+    Console.Error.WriteLine(exception.StatusCode is { } status
+        ? $"The API request failed (HTTP {(int)status}). Check the API server."
+        : "Could not reach the API. Start the server and check ChatApi:BaseUrl.");
+    return 1;
+}
+catch (JsonException)
+{
+    Console.Error.WriteLine("The API returned an invalid response.");
     return 1;
 }
 finally

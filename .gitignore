@@ -60,3 +60,4 @@ nunit-*.xml
 ChatbotAppDotNet.Cli/appsettings.Development.json
 .idea/
 *.DotSettings.user
+ChatbotAppDotNet.Api/appsettings.Development.json
