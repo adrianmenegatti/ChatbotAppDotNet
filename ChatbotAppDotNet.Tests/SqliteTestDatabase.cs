@@ -43,16 +43,19 @@ internal sealed class SqliteTestDatabase : IDbContextFactory<ChatDbContext>, IDi
 internal sealed class StubChat : IChatService
 {
     public Exception? Failure { get; set; }
+    public Func<Func<string, CancellationToken, Task>, CancellationToken, Task<string>>? StreamHandler { get; set; }
     public Func<string, IReadOnlyList<ChatHistoryMessage>, CancellationToken, Task<string>>? Handler { get; set; }
     public List<IReadOnlyList<ChatImage>?> ImageRequests { get; } = [];
     public List<ChatHistoryMessage[]> Histories { get; } = [];
 
     public Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
-        CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null)
+        CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Histories.Add(history.ToArray());
         ImageRequests.Add(images);
+        if (onDelta is not null && StreamHandler is not null) return StreamHandler(onDelta, cancellationToken);
         if (Failure is not null) return Task.FromException<string>(Failure);
         return Handler?.Invoke(prompt, history, cancellationToken) ?? Task.FromResult($"Reply: {prompt}");
     }

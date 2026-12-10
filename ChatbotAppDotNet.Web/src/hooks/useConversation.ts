@@ -36,6 +36,7 @@ export function useConversation() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<ConversationMessage | null>(null);
+  const [partialReply, setPartialReply] = useState("");
   const id = useRef<string | null>(storedId());
   const active = useRef<AbortController | null>(null);
   const busy = useRef(false);
@@ -106,6 +107,7 @@ export function useConversation() {
     active.current = controller;
     setError(null);
     setPhase("sending");
+    setPartialReply("");
     setPending({ role: "user", content: prompt, images });
     try {
       if (!id.current) {
@@ -114,11 +116,15 @@ export function useConversation() {
         id.current = created.id;
         saveId(created.id);
       }
-      const reply = await conversationsApi.send(
+      const reply = await conversationsApi.stream(
         id.current,
         prompt,
         controller.signal,
         images,
+        (text) => {
+          if (!controller.signal.aborted)
+            setPartialReply((previous) => previous + text);
+        },
       );
       if (controller.signal.aborted) return;
       setMessages((previous) => [
@@ -131,6 +137,7 @@ export function useConversation() {
       setPhase("ready");
     } catch (failure) {
       if (controller.signal.aborted) return;
+      setPartialReply("");
       setError(errorMessage(failure));
       if (failure instanceof ApiError && failure.status === 404) {
         setPhase("missing");
@@ -164,7 +171,10 @@ export function useConversation() {
         setPhase("ready");
       }
     } finally {
-      if (!controller.signal.aborted) setPending(null);
+      if (!controller.signal.aborted) {
+        setPending(null);
+        setPartialReply("");
+      }
       busy.current = false;
     }
   }
@@ -178,6 +188,7 @@ export function useConversation() {
     phase,
     error,
     pending,
+    partialReply,
     send,
     newConversation,
     retryLoad,

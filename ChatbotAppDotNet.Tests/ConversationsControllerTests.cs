@@ -5,6 +5,8 @@ using ChatbotAppDotNet.Application.Models;
 using ChatbotAppDotNet.Application.Services;
 using ChatbotAppDotNet.Contracts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace ChatbotAppDotNet.Tests;
 
@@ -101,18 +103,86 @@ public sealed class ConversationsControllerTests
         Assert.False(Validator.TryValidateObject(request, new ValidationContext(request), [], true));
     }
 
+    [Fact]
+    public async Task Stream_EmitsEscapedDeltasThenCompletion()
+    {
+        var service = new FakeConversations { StreamHandler = async (delta, token) => {
+            await delta("Hello\n", token);
+            await delta("world", token);
+            return "Hello\nworld";
+        }};
+        var (controller, body) = StreamingController(service);
+        Assert.IsType<EmptyResult>(await controller.Stream(service.Id, new() { Message = "Hello" }, default));
+        var wire = System.Text.Encoding.UTF8.GetString(body.ToArray());
+        Assert.Equal("text/event-stream", controller.Response.ContentType);
+        Assert.Equal("no", controller.Response.Headers["X-Accel-Buffering"]);
+        Assert.Equal("event: delta\ndata: {\"text\":\"Hello\\n\"}\n\nevent: delta\ndata: {\"text\":\"world\"}\n\nevent: done\ndata: {\"reply\":\"Hello\\nworld\"}\n\n", wire);
+    }
+
+    [Fact]
+    public async Task Stream_MidStreamFailureSendsErrorWithoutDoneOrPrivateDetails()
+    {
+        var service = new FakeConversations { StreamHandler = async (delta, token) => {
+            await delta("Partial", token);
+            throw new ChatProviderException(new Exception("private details"));
+        }};
+        var (controller, body) = StreamingController(service);
+        await controller.Stream(service.Id, new() { Message = "Hello" }, default);
+        var wire = System.Text.Encoding.UTF8.GetString(body.ToArray());
+        Assert.Contains("event: error\ndata: {\"status\":502}", wire);
+        Assert.DoesNotContain("event: done", wire);
+        Assert.DoesNotContain("private details", wire);
+    }
+
+    [Fact]
+    public async Task Stream_MissingConversationUses404WithoutStartingStream()
+    {
+        var service = new FakeConversations { Missing = true };
+        var (controller, body) = StreamingController(service);
+        Assert.IsType<NotFoundResult>(await controller.Stream(service.Id, new() { Message = "Hello" }, default));
+        Assert.Empty(body.ToArray());
+    }
+
+    private static (ConversationsController, MemoryStream) StreamingController(FakeConversations service)
+    {
+        var context = new DefaultHttpContext();
+        var feature = new StartedResponseFeature();
+        context.Features.Set<IHttpResponseFeature>(feature);
+        var body = new FlushingStream(feature);
+        context.Response.Body = body;
+        return (new ConversationsController(service) { ControllerContext = new() { HttpContext = context } }, body);
+    }
+
+    private sealed class StartedResponseFeature : HttpResponseFeature
+    {
+        public bool Started { get; set; }
+        public override bool HasStarted => Started;
+    }
+
+    private sealed class FlushingStream(StartedResponseFeature feature) : MemoryStream
+    {
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            feature.Started = true;
+            return base.FlushAsync(cancellationToken);
+        }
+    }
+
     private sealed class FakeConversations : IConversationService
     {
         public Guid Id { get; } = Guid.NewGuid();
         public bool Missing { get; init; }
+        public Func<Func<string, CancellationToken, Task>, CancellationToken, Task<string?>>? StreamHandler { get; init; }
         public Exception? Failure { get; init; }
         public (Guid Id, string Message, CancellationToken Token) LastSend { get; private set; }
         public Task<ConversationSnapshot> CreateAsync(CancellationToken token) => Task.FromResult(new ConversationSnapshot(Id, []));
         public Task<ConversationSnapshot?> GetAsync(Guid id, CancellationToken token) =>
             Task.FromResult<ConversationSnapshot?>(Missing ? null : new(Id, [new("user", "Hello")]));
-        public Task<string?> SendAsync(Guid id, string message, CancellationToken token, IReadOnlyList<ChatImage>? images = null)
+        public Task<string?> SendAsync(Guid id, string message, CancellationToken token, IReadOnlyList<ChatImage>? images = null,
+        Func<string, CancellationToken, Task>? onDelta = null)
         {
             LastSend = (id, message, token);
+            if (onDelta is not null && StreamHandler is not null) return StreamHandler(onDelta, token);
             return Failure is null ? Task.FromResult<string?>(Missing ? null : "Reply") : Task.FromException<string?>(Failure);
         }
         public Task<bool> DeleteAsync(Guid id, CancellationToken token) => Task.FromResult(!Missing);

@@ -130,7 +130,11 @@ export default function App() {
             </section>
           )}
           {hasMessages && (
-            <MessageList messages={chat.messages} pending={chat.pending} />
+            <MessageList
+              messages={chat.messages}
+              pending={chat.pending}
+              partialReply={chat.partialReply}
+            />
           )}
           <div className="bottom-area">
             {chat.phase === "loading" && (

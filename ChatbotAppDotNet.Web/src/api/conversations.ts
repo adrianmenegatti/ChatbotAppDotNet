@@ -90,7 +90,105 @@ function conversation(value: unknown): Conversation {
   return candidate;
 }
 
+// POST + fetch allows the same JSON/image request as ordinary sends. EventSource only supports GET.
+async function streamReply(
+  id: string,
+  message: string,
+  signal: AbortSignal | undefined,
+  images: ImageAttachment[] | undefined,
+  onDelta: (text: string) => void,
+): Promise<string> {
+  const streamSignal = AbortSignal.any([
+    ...(signal ? [signal] : []),
+    AbortSignal.timeout(120_000),
+  ]);
+  try {
+    const response = await fetch(
+      `/api/conversations/${encodeURIComponent(id)}/messages/stream`,
+      {
+        method: "POST",
+        signal: streamSignal,
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          message,
+          ...(images?.length ? { images } : {}),
+        }),
+      },
+    );
+    if (!response.ok)
+      throw new ApiError(
+        response.status,
+        errors[response.status] || "The response could not be completed.",
+      );
+    if (
+      !response.headers.get("Content-Type")?.includes("text/event-stream") ||
+      !response.body
+    )
+      throw new ApiError(
+        0,
+        "The conversation service returned an unexpected response.",
+      );
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        streamSignal.throwIfAborted();
+        buffer += decoder.decode(value, { stream: !done });
+        let boundary: RegExpExecArray | null;
+        while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+          const frame = buffer.slice(0, boundary.index);
+          buffer = buffer.slice(boundary.index + boundary[0].length);
+          let event = "message";
+          const data: string[] = [];
+          for (const line of frame.split(/\r?\n/)) {
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            if (line.startsWith("data:"))
+              data.push(line.slice(5).replace(/^ /, ""));
+          }
+          if (data.length === 0) continue; // Includes SSE comments/heartbeats.
+          const payload = JSON.parse(data.join("\n"));
+          if (event === "delta" && typeof payload?.text === "string")
+            onDelta(payload.text);
+          else if (event === "done" && typeof payload?.reply === "string")
+            return payload.reply;
+          else if (event === "error" && typeof payload?.status === "number")
+            throw new ApiError(
+              payload.status,
+              errors[payload.status] || "The response could not be completed.",
+            );
+          else
+            throw new ApiError(
+              0,
+              "The conversation service returned an unexpected stream event.",
+            );
+        }
+        if (done)
+          throw new ApiError(
+            0,
+            "The response was interrupted before completion.",
+          );
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  } catch (error) {
+    if (signal?.aborted || error instanceof ApiError) throw error;
+    if (streamSignal.aborted) throw new ApiError(504, errors[504]);
+    throw new ApiError(
+      0,
+      "The response was interrupted. Check your connection and try again.",
+    );
+  }
+}
+
 export const conversationsApi = {
+  stream: streamReply,
   async create(signal?: AbortSignal): Promise<Conversation> {
     return conversation(await request("", "POST", signal));
   },

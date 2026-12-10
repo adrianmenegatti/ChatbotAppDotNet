@@ -3,6 +3,8 @@ using ChatbotAppDotNet.Application.Models;
 using ChatbotAppDotNet.Application.Services;
 using ChatbotAppDotNet.Contracts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http.Features;
+using System.Text.Json;
 
 namespace ChatbotAppDotNet.Api.Controllers;
 
@@ -60,6 +62,53 @@ public sealed class ConversationsController(IConversationService conversations) 
                 title: "The language model request failed.",
                 detail: "Check the server's provider configuration and connectivity.");
         }
+    }
+
+    [HttpPost("{id:guid}/messages/stream")]
+    [RequestSizeLimit(29_000_000)]
+    [Produces("text/event-stream")]
+    public async Task<IActionResult> Stream(
+        Guid id, SendMessageRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var reply = await conversations.SendAsync(id, request.Message?.Trim() ?? string.Empty,
+                cancellationToken, request.Images?.Select(image => new ChatImage(image.MediaType, image.Base64Data)).ToArray(),
+                (text, token) => WriteEventAsync("delta", new { text }, token));
+            if (reply is null) return NotFound();
+            // Completion is acknowledged only after the whole turn has committed to storage.
+            await WriteEventAsync("done", new { reply }, cancellationToken);
+            return new EmptyResult();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new EmptyResult();
+        }
+        catch (Exception exception) when (exception is ConversationConflictException or ChatProviderTimeoutException or ChatProviderException)
+        {
+            var status = exception switch
+            {
+                ConversationConflictException => StatusCodes.Status409Conflict,
+                ChatProviderTimeoutException => StatusCodes.Status504GatewayTimeout,
+                _ => StatusCodes.Status502BadGateway
+            };
+            if (!Response.HasStarted) return Problem(statusCode: status, title: "The response could not be completed.");
+            await WriteEventAsync("error", new { status }, cancellationToken);
+            return new EmptyResult();
+        }
+    }
+
+    private async Task WriteEventAsync(string name, object data, CancellationToken cancellationToken)
+    {
+        if (!Response.HasStarted)
+        {
+            Response.ContentType = "text/event-stream";
+            Response.Headers.CacheControl = "no-cache, no-transform";
+            Response.Headers["X-Accel-Buffering"] = "no";
+            HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        }
+        await Response.WriteAsync($"event: {name}\ndata: {JsonSerializer.Serialize(data)}\n\n", cancellationToken);
+        await Response.Body.FlushAsync(cancellationToken);
     }
 
     [HttpDelete("{id:guid}")]

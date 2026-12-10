@@ -87,6 +87,42 @@ public sealed class ChatServiceTests
         Assert.DoesNotContain(request[2].Contents, part => part is TextContent);
     }
 
+    [Fact]
+    public async Task Streaming_DeliversDeltasAndPreservesImagesAndHistory()
+    {
+        var factory = new FakeFactory();
+        var deltas = new List<string>();
+        ChatImage[] images = [new("image/png", ImageAttachmentTests.Png)];
+        var reply = await new ChatService(factory).ChatAsync("Next", [new("user", "Earlier", images)],
+            default, images, (text, _) => { deltas.Add(text); return Task.CompletedTask; });
+        Assert.Equal(new[] { "Pur", "ple" }, deltas);
+        Assert.Equal("Purple", reply);
+        var client = Assert.Single(factory.Clients);
+        Assert.True(client.Disposed);
+        Assert.All(Assert.Single(client.Requests).Skip(1), m => Assert.Single(m.Contents.OfType<DataContent>()));
+    }
+
+    [Fact]
+    public async Task Streaming_PropagatesMidStreamFailureAndDisposesClient()
+    {
+        var factory = new FakeFactory { Failure = new HttpRequestException("interrupted") };
+        var deltas = new List<string>();
+        await Assert.ThrowsAsync<HttpRequestException>(() => new ChatService(factory).ChatAsync("Hello", [], default, null,
+            (text, _) => { deltas.Add(text); return Task.CompletedTask; }));
+        Assert.Equal(new[] { "Pur" }, deltas);
+        Assert.True(Assert.Single(factory.Clients).Disposed);
+    }
+
+    [Fact]
+    public async Task Streaming_CancellationStopsGenerationAndDisposesClient()
+    {
+        var factory = new FakeFactory();
+        using var cts = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ChatService(factory).ChatAsync("Hello", [], cts.Token, null,
+            (_, _) => { cts.Cancel(); return Task.CompletedTask; }));
+        Assert.True(Assert.Single(factory.Clients).Disposed);
+    }
+
     private sealed class FakeFactory : ILlmClientFactory
     {
         public List<FakeClient> Clients { get; } = [];
@@ -115,9 +151,18 @@ public sealed class ChatServiceTests
                 ? Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "4")))
                 : Task.FromException<ChatResponse>(Failure);
         }
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Requests.Add(messages.ToList());
+            Token = cancellationToken;
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "Pur");
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Failure is not null) throw Failure;
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ple") { FinishReason = ChatFinishReason.Stop };
+        }
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() => Disposed = true;
     }

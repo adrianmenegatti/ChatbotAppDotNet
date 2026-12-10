@@ -1,13 +1,15 @@
 using ChatbotAppDotNet.Application.Models;
 using ChatbotAppDotNet.Application.Services;
 using Microsoft.Extensions.AI;
+using System.Text;
 
 namespace ChatbotAppDotNet.Infrastructure.Services;
 
 public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatService
 {
     public async Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
-        CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null)
+        CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentNullException.ThrowIfNull(history);
@@ -19,6 +21,22 @@ public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatServi
         ];
         messages.AddRange(history.Select(message => ToMessage(new ChatRole(message.Role), message.Content, message.Images)));
         messages.Add(ToMessage(ChatRole.User, prompt, images));
+        if (onDelta is not null)
+        {
+            var text = new StringBuilder();
+            var completed = false;
+            await foreach (var update in client.GetStreamingResponseAsync(messages, cancellationToken: cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                completed |= update.FinishReason is not null;
+                if (string.IsNullOrEmpty(update.Text)) continue;
+                text.Append(update.Text);
+                await onDelta(update.Text, cancellationToken);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!completed) throw new HttpRequestException("The provider stream ended without a finish reason.");
+            return text.ToString();
+        }
         var response = await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return response.Text;

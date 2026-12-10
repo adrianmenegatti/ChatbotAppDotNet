@@ -4,7 +4,13 @@ import remarkGfm from "remark-gfm";
 import type { ConversationMessage } from "../api/types";
 import { Icon } from "./Icon";
 
-function Message({ message }: { message: ConversationMessage }) {
+function Message({
+  message,
+  streaming = false,
+}: {
+  message: ConversationMessage;
+  streaming?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   async function copy() {
@@ -57,7 +63,7 @@ function Message({ message }: { message: ConversationMessage }) {
             ))}
           </div>
         )}
-        {assistant && (
+        {assistant && !streaming && (
           <button
             className="copy-button"
             onClick={copy}
@@ -79,14 +85,16 @@ function Message({ message }: { message: ConversationMessage }) {
 export function MessageList({
   messages,
   pending,
+  partialReply,
 }: {
   messages: ConversationMessage[];
   pending: ConversationMessage | null;
+  partialReply: string;
 }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
-  }, [messages, pending]);
+  }, [messages, pending, partialReply]);
   return (
     <section
       className="messages"
@@ -100,12 +108,19 @@ export function MessageList({
       {pending && (
         <>
           <Message message={pending} />
+          {partialReply && (
+            <Message
+              message={{ role: "assistant", content: partialReply }}
+              streaming
+            />
+          )}
           <div className="thinking" role="status">
             <span className="avatar assistant-avatar">
               <Icon name="spark" size={17} />
             </span>
             <span>
-              Thinking<span className="thinking-dots">…</span>
+              {partialReply ? "Responding" : "Thinking"}
+              <span className="thinking-dots">…</span>
             </span>
           </div>
         </>

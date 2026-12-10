@@ -15,7 +15,12 @@ vi.mock("./api/conversations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/conversations")>();
   return {
     ...actual,
-    conversationsApi: { create: vi.fn(), get: vi.fn(), send: vi.fn() },
+    conversationsApi: {
+      create: vi.fn(),
+      get: vi.fn(),
+      send: vi.fn(),
+      stream: vi.fn(),
+    },
   };
 });
 const api = vi.mocked(conversationsApi);
@@ -30,7 +35,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
   api.create.mockResolvedValue({ id, messages: [] });
-  api.send.mockResolvedValue("Hello back");
+  api.stream.mockResolvedValue("Hello back");
   api.get.mockResolvedValue({ id, messages: [] });
 });
 
@@ -48,7 +53,7 @@ describe("conversation UI", () => {
     expect(
       (screen.getByRole("textbox") as HTMLTextAreaElement).value,
     ).toContain("machine learning");
-    expect(api.send).not.toHaveBeenCalled();
+    expect(api.stream).not.toHaveBeenCalled();
   });
 
   it("creates one conversation and uses the same ID for follow-up messages", async () => {
@@ -59,29 +64,31 @@ describe("conversation UI", () => {
     await screen.findByText("Hello back");
     expect(sessionStorage.getItem(SESSION_KEY)).toBe(id);
     expect(screen.getByRole("textbox")).toHaveValue("");
-    api.send.mockResolvedValueOnce("Follow-up reply");
+    api.stream.mockResolvedValueOnce("Follow-up reply");
     await user.type(screen.getByRole("textbox"), "Follow-up{Enter}");
     await screen.findByText("Follow-up reply");
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(api.send).toHaveBeenNthCalledWith(
+    expect(api.stream).toHaveBeenNthCalledWith(
       1,
       id,
       "Hello",
       expect.any(AbortSignal),
       [],
+      expect.any(Function),
     );
-    expect(api.send).toHaveBeenNthCalledWith(
+    expect(api.stream).toHaveBeenNthCalledWith(
       2,
       id,
       "Follow-up",
       expect.any(AbortSignal),
       [],
+      expect.any(Function),
     );
   });
 
   it("prevents duplicate submissions while waiting for a response", async () => {
     let complete!: (reply: string) => void;
-    api.send.mockImplementationOnce(
+    api.stream.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           complete = resolve;
@@ -92,7 +99,7 @@ describe("conversation UI", () => {
     await ready();
     await user.type(screen.getByRole("textbox"), "Hello");
     await user.dblClick(screen.getByRole("button", { name: "Send message" }));
-    expect(api.send).toHaveBeenCalledTimes(1);
+    expect(api.stream).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("textbox")).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "New conversation" }),
@@ -147,7 +154,7 @@ describe("conversation UI", () => {
   });
 
   it("preserves the draft after failure and reconciles history before retrying", async () => {
-    api.send.mockRejectedValueOnce(
+    api.stream.mockRejectedValueOnce(
       new ApiError(502, "The assistant could not respond."),
     );
     const user = userEvent.setup();
@@ -166,7 +173,7 @@ describe("conversation UI", () => {
   });
 
   it("shows a committed reply after a lost response without automatically resending", async () => {
-    api.send.mockRejectedValueOnce(new ApiError(0, "Connection lost"));
+    api.stream.mockRejectedValueOnce(new ApiError(0, "Connection lost"));
     api.get.mockResolvedValueOnce({
       id,
       messages: [
@@ -179,12 +186,12 @@ describe("conversation UI", () => {
     await ready();
     await user.type(screen.getByRole("textbox"), "Hello{Enter}");
     await screen.findByText("Saved answer");
-    expect(api.send).toHaveBeenCalledTimes(1);
+    expect(api.stream).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("textbox")).toHaveValue("Hello");
   });
 
   it("blocks resend when reconciliation fails and keeps the draft", async () => {
-    api.send.mockRejectedValueOnce(new ApiError(0, "Connection lost"));
+    api.stream.mockRejectedValueOnce(new ApiError(0, "Connection lost"));
     api.get.mockRejectedValueOnce(new ApiError(0, "Connection lost"));
     const user = userEvent.setup();
     render(<App />);
@@ -217,7 +224,7 @@ describe("conversation UI", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("16,000");
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     await user.keyboard("{Enter}");
-    expect(api.send).not.toHaveBeenCalled();
+    expect(api.stream).not.toHaveBeenCalled();
   });
 
   it("renders assistant Markdown without executing embedded HTML", async () => {
@@ -249,7 +256,7 @@ describe("conversation UI", () => {
       "First{Shift>}{Enter}{/Shift}Second",
     );
     expect(screen.getByRole("textbox")).toHaveValue("First\nSecond");
-    expect(api.send).not.toHaveBeenCalled();
+    expect(api.stream).not.toHaveBeenCalled();
   });
 });
 
@@ -269,14 +276,18 @@ it("encodes an image, sends without text, and keeps it in the transcript", async
   );
   await user.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("Hello back");
-  expect(api.send).toHaveBeenCalledWith(id, "", expect.any(AbortSignal), [
-    { mediaType: "image/png", base64Data: "iVBORw0KGgo=" },
-  ]);
+  expect(api.stream).toHaveBeenCalledWith(
+    id,
+    "",
+    expect.any(AbortSignal),
+    [{ mediaType: "image/png", base64Data: "iVBORw0KGgo=" }],
+    expect.any(Function),
+  );
   expect(screen.queryByAltText("Selected image 1")).not.toBeInTheDocument();
   expect(screen.getByAltText("Attached image 1")).toBeInTheDocument();
 });
 it("preserves image attachments after failure and allows removing them", async () => {
-  api.send.mockRejectedValueOnce(new ApiError(502, "Try again"));
+  api.stream.mockRejectedValueOnce(new ApiError(502, "Try again"));
   const user = userEvent.setup();
   render(<App />);
   await ready();
@@ -309,7 +320,7 @@ it("rejects unsupported, oversized, and excessive uploads", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("5 MB");
   await user.upload(input, [png, png, png, png, png]);
   expect(screen.getByRole("alert")).toHaveTextContent("at most four");
-  expect(api.send).not.toHaveBeenCalled();
+  expect(api.stream).not.toHaveBeenCalled();
 });
 it("restores attached images from the API", async () => {
   sessionStorage.setItem(SESSION_KEY, id);
@@ -328,4 +339,49 @@ it("restores attached images from the API", async () => {
     "src",
     "data:image/png;base64,iVBORw0KGgo=",
   );
+});
+
+it("renders streamed text before completion and commits the reply only once", async () => {
+  let finish!: (reply: string) => void;
+  api.stream.mockImplementationOnce(
+    async (_id, _message, _signal, _images, onDelta) => {
+      onDelta("Partial answer");
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.type(screen.getByRole("textbox"), "Hello{Enter}");
+  await screen.findByText("Partial answer");
+  expect(screen.getByRole("textbox")).toHaveValue("Hello");
+  expect(screen.getByRole("textbox")).toBeDisabled();
+  expect(
+    screen.queryByRole("button", { name: "Copy assistant response" }),
+  ).not.toBeInTheDocument();
+  await act(async () => finish("Partial answer completed"));
+  await screen.findByText("Partial answer completed");
+  expect(
+    screen.getAllByRole("article", { name: "Assistant message" }),
+  ).toHaveLength(1);
+  expect(screen.getByRole("textbox")).toHaveValue("");
+});
+it("discards interrupted partial text and retains the draft for retry", async () => {
+  api.stream.mockImplementationOnce(
+    async (_id, _message, _signal, _images, onDelta) => {
+      onDelta("Unsaved partial");
+      throw new ApiError(0, "Stream interrupted");
+    },
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.type(screen.getByRole("textbox"), "Keep me{Enter}");
+  await screen.findByRole("alert");
+  await ready();
+  expect(screen.queryByText("Unsaved partial")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox")).toHaveValue("Keep me");
+  expect(api.get).toHaveBeenCalledTimes(1);
 });

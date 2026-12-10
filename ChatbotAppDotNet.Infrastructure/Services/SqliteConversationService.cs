@@ -31,7 +31,8 @@ public sealed class SqliteConversationService(
             .Select(message => new ChatHistoryMessage(message.Role, message.Content, ReadImages(message.ImagesJson))).ToArray());
     }
 
-    public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null)
+    public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(message);
         using var lease = await locks.AcquireAsync(id, cancellationToken);
@@ -46,7 +47,7 @@ public sealed class SqliteConversationService(
         string reply;
         try
         {
-            reply = await chatService.ChatAsync(message, history, cancellationToken, images);
+            reply = await chatService.ChatAsync(message, history, cancellationToken, images, onDelta);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {

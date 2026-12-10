@@ -236,3 +236,39 @@ conversation history and sent again to the model on follow-up turns. They are st
 as base64 JSON for this small local app; long image-heavy conversations increase database,
 network and model context usage. Deleting a conversation also deletes its attachments.
 Only the conversation ID goes in browser session storage; unsent attachments stay in memory.
+
+### Streamed responses
+
+The React client uses `POST /api/conversations/{id}/messages/stream` with the same
+JSON body (including optional images) as the ordinary message endpoint. The CLI
+continues using the existing non-streaming endpoint.
+
+The streaming endpoint returns `text/event-stream`:
+
+```text
+event: delta
+data: {"text":"Hello"}
+
+event: done
+data: {"reply":"Hello"}
+
+```
+
+Each `delta` is incremental text. `done` contains the complete reply and is emitted
+only after the user message, attachments and assistant reply have been saved together.
+Do not treat a closed connection as success without `done`. Errors before the first
+event use ordinary HTTP status codes. Known errors after streaming starts use an
+`error` event with a `status` field (409, 502 or 504). Unexpected failures can close
+the connection without a completion event.
+
+The UI renders partial Markdown while generation is in progress. Failed/interrupted
+streams discard the provisional response, retain the draft and images, and reload
+history before retrying. It never automatically resends a message. The conversation
+lock covers generation and persistence; provider failure or cancellation saves no
+partial turn. A disconnect after commit can still leave a completed turn in history,
+which is why the client reconciles before retrying. Browser requests retain the existing
+120-second limit. Navigating away cancels the request.
+
+When deploying behind a reverse proxy, disable response buffering for this endpoint
+and allow sufficient streaming timeouts. The API flushes each event and sets
+`Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`.
