@@ -968,3 +968,23 @@ svg {
   max-height: none;
   margin-bottom: 10px;
 }
+
+.token-metrics {
+  color: #777181;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 10px 0;
+}
+.conversation-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #777181;
+  font-size: 11px;
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+.conversation-tokens strong {
+  font-weight: 500;
+  color: #655d76;
+}

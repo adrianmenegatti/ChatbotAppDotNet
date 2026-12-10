@@ -57,12 +57,21 @@ namespace ChatbotAppDotNet.Infrastructure.Persistence.Migrations
                     b.Property<string>("ImagesJson")
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("InputTokens")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("OutputTokens")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
                     b.Property<long>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("TotalTokens")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");

@@ -329,3 +329,40 @@ switch to Chat before submitting a generation request. Image responses are bound
 20 MiB decoded PNG data and stored inline in SQLite for this small local application.
 
 Provider request format: [OpenAI image generation API](https://developers.openai.com/api/reference/resources/images/methods/generate).
+
+### Token metrics
+
+Completed chat and image-generation responses include provider-reported input,
+output, and total tokens. The React UI shows usage below each assistant response and
+a running conversation total above the composer. The CLI prints per-call usage and
+its conversation total after each reply.
+
+`usage` is included in ordinary send responses and streaming `done` events:
+
+```json
+{
+  "reply": "Hello",
+  "usage": { "inputTokens": 100, "outputTokens": 20, "totalTokens": 120 }
+}
+```
+
+Generated-image messages and messages returned with history have the same optional
+`usage` property. `GET /api/conversations/{id}` also returns conversation `usage`
+with summed `inputTokens`, `outputTokens`, `totalTokens`, and `callsWithMissingUsage`.
+The totals are derived from saved assistant messages rather than an incrementing
+counter, so restoring history or retrying a failed request cannot count a saved
+response twice. Image-generation usage includes image tokens reported by the provider.
+Cached/reasoning tokens are already part of the provider's input/output counts and
+are not added again. Input counts include history sent again on follow-up calls.
+
+The `AddTokenUsage` migration adds three nullable columns to messages; the existing
+startup migration behavior applies it. Old messages remain readable with unknown
+usage. Missing provider usage is shown as unavailable, not zero. Partial totals sum
+only known counts and identify calls with missing usage. If both input and output
+are known but total is omitted, total is their sum. Counts are captured after the
+stream fully finishes, including a final usage-only event, and saved atomically with
+the reply. Genuine zero counts remain zero.
+
+These are metrics for successfully saved calls, not a billing ledger or token-budget
+estimate. Failed/cancelled calls can consume tokens without returning usable usage;
+that consumption is not included. No token count is estimated from text length.

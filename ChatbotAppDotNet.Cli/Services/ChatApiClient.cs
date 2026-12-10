@@ -13,13 +13,13 @@ public sealed class ChatApiClient(HttpClient httpClient)
             ?? throw new HttpRequestException("The API returned an empty conversation.");
     }
 
-    public async Task<string> SendAsync(Guid id, string message, CancellationToken cancellationToken)
+    public async Task<SendMessageResponse> SendAsync(Guid id, string message, CancellationToken cancellationToken)
     {
         using var response = await httpClient.PostAsJsonAsync($"api/conversations/{id}/messages",
             new SendMessageRequest { Message = message }, cancellationToken);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<SendMessageResponse>(cancellationToken)
             ?? throw new HttpRequestException("The API returned an empty response.");
-        return result.Reply;
+        return result;
     }
 }

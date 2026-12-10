@@ -28,24 +28,28 @@ public sealed class SqliteConversationService(
         var conversation = await db.Conversations.AsNoTracking().Include(item => item.Messages)
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         return conversation is null ? null : new ConversationSnapshot(id, conversation.Messages.OrderBy(message => message.Sequence)
-            .Select(message => new ChatHistoryMessage(message.Role, message.Content, ReadImages(message.ImagesJson))).ToArray());
+            .Select(message => ToMessage(message)).ToArray());
     }
 
-    public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null,
+    public async Task<ChatHistoryMessage?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null,
         Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
     {
         if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(message);
-        var result = await ExecuteTurnAsync(id, message, images, async history =>
-            new ChatHistoryMessage("assistant", await chatService.ChatAsync(message, history, cancellationToken, images, onDelta, model)),
-            cancellationToken);
-        return result?.Content;
+        return await ExecuteTurnAsync(id, message, images, async history =>
+        {
+            var reply = await chatService.ChatAsync(message, history, cancellationToken, images, onDelta, model);
+            return new ChatHistoryMessage("assistant", reply.Text, Usage: reply.Usage);
+        }, cancellationToken);
     }
 
     public Task<ChatHistoryMessage?> GenerateImageAsync(Guid id, string prompt, string model, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        return ExecuteTurnAsync(id, prompt, null, async _ => new ChatHistoryMessage("assistant", "Generated image.",
-            [await imageService.GenerateAsync(prompt, model, cancellationToken)]), cancellationToken);
+        return ExecuteTurnAsync(id, prompt, null, async _ =>
+        {
+            var generated = await imageService.GenerateAsync(prompt, model, cancellationToken);
+            return new ChatHistoryMessage("assistant", "Generated image.", [generated.Image], generated.Usage);
+        }, cancellationToken);
     }
 
     private async Task<ChatHistoryMessage?> ExecuteTurnAsync(Guid id, string message, IReadOnlyList<ChatImage>? images,
@@ -57,7 +61,7 @@ public sealed class SqliteConversationService(
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (conversation is null) return null;
         var history = conversation.Messages.OrderBy(item => item.Sequence)
-            .Select(item => new ChatHistoryMessage(item.Role, item.Content, ReadImages(item.ImagesJson))).ToArray();
+            .Select(item => ToMessage(item)).ToArray();
 
         // Do not hold a database transaction open while waiting for the provider.
         ChatHistoryMessage reply;
@@ -86,7 +90,8 @@ public sealed class SqliteConversationService(
         {
             Id = Guid.NewGuid(), ConversationId = id, Sequence = sequence + 1,
             Role = "assistant", Content = reply.Content, CreatedAtUtc = now,
-            ImagesJson = reply.Images is { Count: > 0 } ? JsonSerializer.Serialize(reply.Images) : null
+            ImagesJson = reply.Images is { Count: > 0 } ? JsonSerializer.Serialize(reply.Images) : null,
+            InputTokens = reply.Usage?.InputTokens, OutputTokens = reply.Usage?.OutputTokens, TotalTokens = reply.Usage?.TotalTokens
         });
         conversation.UpdatedAtUtc = now;
         conversation.Version++;
@@ -101,6 +106,9 @@ public sealed class SqliteConversationService(
         }
         return reply;
     }
+
+    private static ChatHistoryMessage ToMessage(StoredMessage message) => new(message.Role, message.Content,
+        ReadImages(message.ImagesJson), TokenUsage.FromCounts(message.InputTokens, message.OutputTokens, message.TotalTokens));
 
     private static ChatImage[]? ReadImages(string? json) =>
         json is null ? null : JsonSerializer.Deserialize<ChatImage[]>(json);

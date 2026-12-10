@@ -7,7 +7,7 @@ namespace ChatbotAppDotNet.Infrastructure.Services;
 
 public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatService
 {
-    public async Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
+    public async Task<ChatResult> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
         CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null,
         Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
     {
@@ -33,22 +33,30 @@ public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatServi
         {
             var text = new StringBuilder();
             var completed = false;
+            TokenUsage? usage = null;
             await foreach (var update in client.GetStreamingResponseAsync(messages, cancellationToken: cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 completed |= update.FinishReason is not null;
+                // OpenAI supplies call-level usage in a final, possibly text-free update.
+                // Keep the latest report rather than adding repeated cumulative reports.
+                foreach (var report in update.Contents.OfType<UsageContent>())
+                    usage = ToUsage(report.Details) ?? usage;
                 if (string.IsNullOrEmpty(update.Text)) continue;
                 text.Append(update.Text);
                 await onDelta(update.Text, cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (!completed) throw new HttpRequestException("The provider stream ended without a finish reason.");
-            return text.ToString();
+            return new ChatResult(text.ToString(), usage);
         }
         var response = await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        return response.Text;
+        return new ChatResult(response.Text, ToUsage(response.Usage));
     }
+
+    private static TokenUsage? ToUsage(UsageDetails? usage) => usage is null ? null :
+        TokenUsage.FromCounts(usage.InputTokenCount, usage.OutputTokenCount, usage.TotalTokenCount);
 
     private static ChatMessage ToMessage(ChatRole role, string text, IReadOnlyList<ChatImage>? images)
     {

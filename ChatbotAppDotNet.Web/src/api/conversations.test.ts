@@ -13,7 +13,10 @@ describe("HTTP conversation client", () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ reply: "Answer" })));
     vi.stubGlobal("fetch", fetch);
     expect((await conversationsApi.create()).id).toBe(id);
-    expect(await conversationsApi.send(id, "Question")).toBe("Answer");
+    expect(await conversationsApi.send(id, "Question")).toEqual({
+      reply: "Answer",
+      usage: null,
+    });
     expect(fetch).toHaveBeenNthCalledWith(
       1,
       "/api/conversations",

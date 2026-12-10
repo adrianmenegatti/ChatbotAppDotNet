@@ -3,6 +3,7 @@ import {
   type ImageAttachment,
   type Conversation,
   type ConversationMessage,
+  type TokenUsage,
   type SendMessageResponse,
 } from "./types";
 
@@ -64,6 +65,26 @@ async function request(
   }
 }
 
+function validUsage(value: unknown): value is TokenUsage | null | undefined {
+  if (value == null) return true;
+  if (typeof value !== "object") return false;
+  const usage = value as TokenUsage;
+  return [usage.inputTokens, usage.outputTokens, usage.totalTokens].every(
+    (count) =>
+      count === null ||
+      (typeof count === "number" && Number.isSafeInteger(count) && count >= 0),
+  );
+}
+function completedReply(value: unknown): SendMessageResponse {
+  const data = value as SendMessageResponse | null;
+  if (!data || typeof data.reply !== "string" || !validUsage(data.usage))
+    throw new ApiError(
+      0,
+      "The conversation service returned an unexpected response.",
+    );
+  return { reply: data.reply, usage: data.usage ?? null };
+}
+
 function conversation(value: unknown): Conversation {
   const candidate = value as Conversation | null;
   if (
@@ -75,6 +96,7 @@ function conversation(value: unknown): Conversation {
         message &&
         ["user", "assistant"].includes(message.role) &&
         typeof message.content === "string" &&
+        validUsage(message.usage) &&
         (message.images == null ||
           (Array.isArray(message.images) &&
             message.images.every(
@@ -100,7 +122,7 @@ async function streamReply(
   images: ImageAttachment[] | undefined,
   onDelta: (text: string) => void,
   model?: string,
-): Promise<string> {
+): Promise<SendMessageResponse> {
   const streamSignal = AbortSignal.any([
     ...(signal ? [signal] : []),
     AbortSignal.timeout(120_000),
@@ -159,7 +181,7 @@ async function streamReply(
           if (event === "delta" && typeof payload?.text === "string")
             onDelta(payload.text);
           else if (event === "done" && typeof payload?.reply === "string")
-            return payload.reply;
+            return completedReply(payload);
           else if (event === "error" && typeof payload?.status === "number")
             throw new ApiError(
               payload.status,
@@ -214,9 +236,7 @@ export const conversationsApi = {
       );
     return validated;
   },
-  async models(
-    signal?: AbortSignal,
-  ): Promise<{
+  async models(signal?: AbortSignal): Promise<{
     defaultModel: string;
     models: string[];
     imageModels?: string[];
@@ -267,7 +287,7 @@ export const conversationsApi = {
     message: string,
     signal?: AbortSignal,
     images?: ImageAttachment[],
-  ): Promise<string> {
+  ): Promise<SendMessageResponse> {
     const data = (await request(
       `/${encodeURIComponent(id)}/messages`,
       "POST",
@@ -279,6 +299,6 @@ export const conversationsApi = {
         0,
         "The conversation service returned an unexpected response.",
       );
-    return data.reply;
+    return completedReply(data);
   },
 };

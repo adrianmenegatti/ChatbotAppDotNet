@@ -181,7 +181,7 @@ export function useConversation() {
           )
         : null;
       const reply = generated
-        ? generated.content
+        ? { reply: generated.content, usage: generated.usage }
         : await conversationsApi.stream(
             id.current,
             prompt,
@@ -197,7 +197,11 @@ export function useConversation() {
       setMessages((previous) => [
         ...previous,
         { role: "user", content: prompt, images },
-        generated ?? { role: "assistant", content: reply },
+        generated ?? {
+          role: "assistant",
+          content: reply.reply,
+          usage: reply.usage,
+        },
       ]);
       setDraft("");
       setImages([]);

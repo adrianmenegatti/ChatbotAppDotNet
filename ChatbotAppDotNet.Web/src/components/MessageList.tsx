@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ConversationMessage } from "../api/types";
+import { CallTokens } from "./TokenMetrics";
 import { Icon } from "./Icon";
 
 function GeneratedImage({
@@ -101,6 +102,7 @@ function Message({
             )}
           </div>
         )}
+        {assistant && !streaming && <CallTokens usage={message.usage} />}
         {assistant && !streaming && (
           <button
             className="copy-button"

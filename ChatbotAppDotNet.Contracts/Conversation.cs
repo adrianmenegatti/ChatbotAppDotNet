@@ -2,10 +2,13 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ChatbotAppDotNet.Contracts;
 
-public sealed record Conversation(Guid Id, IReadOnlyList<ConversationMessage> Messages);
+public sealed record Conversation(Guid Id, IReadOnlyList<ConversationMessage> Messages)
+{
+    public ConversationTokenUsage Usage => ConversationTokenUsage.FromMessages(Messages);
+}
 public sealed record ImageAttachment(string MediaType, string Base64Data);
-public sealed record ConversationMessage(string Role, string Content, IReadOnlyList<ImageAttachment>? Images = null);
-public sealed record SendMessageResponse(string Reply);
+public sealed record ConversationMessage(string Role, string Content, IReadOnlyList<ImageAttachment>? Images = null, TokenUsage? Usage = null);
+public sealed record SendMessageResponse(string Reply, TokenUsage? Usage = null);
 
 public sealed class SendMessageRequest : IValidatableObject
 {

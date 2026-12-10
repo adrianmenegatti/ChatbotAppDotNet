@@ -41,7 +41,7 @@ beforeEach(() => {
     models: ["model-a", "model-b"],
   });
   api.create.mockResolvedValue({ id, messages: [] });
-  api.stream.mockResolvedValue("Hello back");
+  api.stream.mockResolvedValue({ reply: "Hello back" });
   api.get.mockResolvedValue({ id, messages: [] });
 });
 
@@ -70,7 +70,7 @@ describe("conversation UI", () => {
     await screen.findByText("Hello back");
     expect(sessionStorage.getItem(SESSION_KEY)).toBe(id);
     expect(screen.getByRole("textbox")).toHaveValue("");
-    api.stream.mockResolvedValueOnce("Follow-up reply");
+    api.stream.mockResolvedValueOnce({ reply: "Follow-up reply" });
     await user.type(screen.getByRole("textbox"), "Follow-up{Enter}");
     await screen.findByText("Follow-up reply");
     expect(api.create).toHaveBeenCalledTimes(1);
@@ -95,7 +95,7 @@ describe("conversation UI", () => {
   });
 
   it("prevents duplicate submissions while waiting for a response", async () => {
-    let complete!: (reply: string) => void;
+    let complete!: (reply: { reply: string }) => void;
     api.stream.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -112,7 +112,7 @@ describe("conversation UI", () => {
     expect(
       screen.getByRole("button", { name: "New conversation" }),
     ).toBeDisabled();
-    await act(async () => complete("Done"));
+    await act(async () => complete({ reply: "Done" }));
     await screen.findByText("Done");
   });
 
@@ -351,7 +351,7 @@ it("restores attached images from the API", async () => {
 });
 
 it("renders streamed text before completion and commits the reply only once", async () => {
-  let finish!: (reply: string) => void;
+  let finish!: (reply: { reply: string }) => void;
   api.stream.mockImplementationOnce(
     async (_id, _message, _signal, _images, onDelta) => {
       onDelta("Partial answer");
@@ -370,7 +370,7 @@ it("renders streamed text before completion and commits the reply only once", as
   expect(
     screen.queryByRole("button", { name: "Copy assistant response" }),
   ).not.toBeInTheDocument();
-  await act(async () => finish("Partial answer completed"));
+  await act(async () => finish({ reply: "Partial answer completed" }));
   await screen.findByText("Partial answer completed");
   expect(
     screen.getAllByRole("article", { name: "Assistant message" }),
@@ -532,4 +532,107 @@ it("disables creation when no image model is available", async () => {
   render(<App />);
   await ready();
   expect(screen.getByRole("button", { name: "Create image" })).toBeDisabled();
+});
+
+it("shows per-call usage and cumulative totals after streamed responses", async () => {
+  api.stream
+    .mockResolvedValueOnce({
+      reply: "First reply",
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    })
+    .mockResolvedValueOnce({
+      reply: "Second reply",
+      usage: { inputTokens: 30, outputTokens: 10, totalTokens: 40 },
+    });
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.type(screen.getByRole("textbox"), "Hello{Enter}");
+  await screen.findByText("Tokens: 15 total · 10 input · 5 output");
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Conversation tokens: 15",
+  );
+  await user.type(screen.getByRole("textbox"), "Follow up{Enter}");
+  await screen.findByText("Tokens: 40 total · 30 input · 10 output");
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Conversation tokens: 55",
+  );
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "40 input · 15 output",
+  );
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Conversation tokens: 0",
+  );
+});
+it("restores totals from history and marks missing usage as partial", async () => {
+  sessionStorage.setItem(SESSION_KEY, id);
+  api.get.mockResolvedValue({
+    id,
+    messages: [
+      { role: "assistant", content: "Old response" },
+      {
+        role: "assistant",
+        content: "Measured response",
+        usage: { inputTokens: 20, outputTokens: 10, totalTokens: 30 },
+      },
+    ],
+  });
+  render(<App />);
+  await ready();
+  expect(screen.getByText("Token usage unavailable")).toBeInTheDocument();
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Conversation tokens: 30",
+  );
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Partial total · usage missing for 1 call",
+  );
+});
+it("keeps image generation usage alongside the generated image", async () => {
+  api.models.mockResolvedValue({
+    defaultModel: "model-a",
+    models: ["model-a", "gpt-image-test"],
+    imageModels: ["gpt-image-test"],
+  });
+  api.generateImage.mockResolvedValue({
+    role: "assistant",
+    content: "Generated image.",
+    images: [{ mediaType: "image/png", base64Data: "iVBORw0KGgo=" }],
+    usage: { inputTokens: 10, outputTokens: 200, totalTokens: 210 },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.click(screen.getByRole("button", { name: "Create image" }));
+  await user.type(screen.getByRole("textbox"), "A boat{Enter}");
+  await screen.findByAltText("Generated image 1");
+  expect(
+    screen.getByText("Tokens: 210 total · 10 input · 200 output"),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Conversation tokens: 210",
+  );
+});
+it("does not increase totals when a stream fails and history has no new turn", async () => {
+  sessionStorage.setItem(SESSION_KEY, id);
+  api.get.mockResolvedValue({
+    id,
+    messages: [
+      {
+        role: "assistant",
+        content: "Earlier",
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      },
+    ],
+  });
+  api.stream.mockRejectedValue(new ApiError(502, "Failed"));
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.type(screen.getByRole("textbox"), "Retry me{Enter}");
+  await screen.findByRole("alert");
+  await ready();
+  expect(screen.getByLabelText("Conversation token usage")).toHaveTextContent(
+    "Conversation tokens: 15",
+  );
 });

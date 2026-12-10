@@ -23,7 +23,8 @@ public sealed class ImageGenerationTests
         var handler = new Handler(JsonSerializer.Serialize(new { data = new[] { new { b64_json = ImageAttachmentTests.Png } } }));
         var service = Service(handler);
         var image = await service.GenerateAsync("A sailboat", "gpt-image-test", default);
-        Assert.Equal(new ChatImage("image/png", ImageAttachmentTests.Png), image);
+        Assert.Equal(new ChatImage("image/png", ImageAttachmentTests.Png), image.Image);
+        Assert.Null(image.Usage);
         Assert.Equal("https://provider.example/v1/images/generations", handler.Url);
         Assert.Equal("Bearer test-key", handler.Authorization);
         using var request = JsonDocument.Parse(handler.Body!);
@@ -31,6 +32,17 @@ public sealed class ImageGenerationTests
         Assert.Equal("A sailboat", request.RootElement.GetProperty("prompt").GetString());
         Assert.Equal("png", request.RootElement.GetProperty("output_format").GetString());
         Assert.Equal(1, request.RootElement.GetProperty("n").GetInt32());
+    }
+
+    [Fact]
+    public async Task ImageTokenUsage_ComesFromSdkResponse()
+    {
+        var handler = new Handler(JsonSerializer.Serialize(new {
+            data = new[] { new { b64_json = ImageAttachmentTests.Png } },
+            usage = new { input_tokens = 20, output_tokens = 200, total_tokens = 220 }
+        }));
+        var generated = await Service(handler).GenerateAsync("A sailboat", "gpt-image-test", default);
+        Assert.Equal(new ChatbotAppDotNet.Application.Models.TokenUsage(20, 200, 220), generated.Usage);
     }
 
     [Theory]

@@ -12,7 +12,7 @@ public sealed class ChatServiceTests
     {
         var factory = new FakeFactory();
         var answer = await new ChatService(factory).ChatAsync("What is 2 + 2?", []);
-        Assert.Equal("4", answer);
+        Assert.Equal("4", answer.Text);
         var client = Assert.Single(factory.Clients);
         Assert.Collection(Assert.Single(client.Requests),
             message => { Assert.Equal(ChatRole.System, message.Role); Assert.False(string.IsNullOrWhiteSpace(message.Text)); },
@@ -96,7 +96,7 @@ public sealed class ChatServiceTests
         var reply = await new ChatService(factory).ChatAsync("Next", [new("user", "Earlier", images)],
             default, images, (text, _) => { deltas.Add(text); return Task.CompletedTask; });
         Assert.Equal(new[] { "Pur", "ple" }, deltas);
-        Assert.Equal("Purple", reply);
+        Assert.Equal("Purple", reply.Text);
         var client = Assert.Single(factory.Clients);
         Assert.True(client.Disposed);
         Assert.All(Assert.Single(client.Requests).Skip(1), m => Assert.Single(m.Contents.OfType<DataContent>()));
@@ -143,15 +143,34 @@ public sealed class ChatServiceTests
         Assert.Single(request[2].Contents.OfType<DataContent>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TokenUsage_IsCapturedAfterTextCompletesWithoutDoubleCounting(bool stream)
+    {
+        var factory = new FakeFactory { Usage = new UsageDetails { InputTokenCount = 100, OutputTokenCount = 25, TotalTokenCount = 125 } };
+        var reply = await new ChatService(factory).ChatAsync("Hello", [], onDelta: stream ? (_, _) => Task.CompletedTask : null);
+        Assert.Equal(new TokenUsage(100, 25, 125), reply.Usage);
+    }
+
+    [Fact]
+    public async Task TokenUsage_MissingStaysUnknownAndZeroRemainsZero()
+    {
+        Assert.Null((await new ChatService(new FakeFactory()).ChatAsync("Hello", [])).Usage);
+        var factory = new FakeFactory { Usage = new UsageDetails { InputTokenCount = 0, OutputTokenCount = 0, TotalTokenCount = 0 } };
+        Assert.Equal(new TokenUsage(0, 0, 0), (await new ChatService(factory).ChatAsync("Hello", [])).Usage);
+    }
+
     private sealed class FakeFactory : ILlmClientFactory
     {
         public List<FakeClient> Clients { get; } = [];
         public string? SelectedModel { get; private set; }
         public Exception? Failure { get; set; }
+        public UsageDetails? Usage { get; set; }
         public Task<IChatClient> CreateChatClientAsync(string? model = null, CancellationToken cancellationToken = default)
         {
             SelectedModel = model;
-            var client = new FakeClient { Failure = Failure };
+            var client = new FakeClient { Failure = Failure, Usage = Usage };
             Clients.Add(client);
             return Task.FromResult<IChatClient>(client);
         }
@@ -163,6 +182,7 @@ public sealed class ChatServiceTests
         public CancellationToken Token { get; private set; }
         public bool Disposed { get; private set; }
         public Exception? Failure { get; set; }
+        public UsageDetails? Usage { get; set; }
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
             ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -170,7 +190,7 @@ public sealed class ChatServiceTests
             Token = cancellationToken;
             cancellationToken.ThrowIfCancellationRequested();
             return Failure is null
-                ? Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "4")))
+                ? Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "4")) { Usage = Usage })
                 : Task.FromException<ChatResponse>(Failure);
         }
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
@@ -184,6 +204,12 @@ public sealed class ChatServiceTests
             cancellationToken.ThrowIfCancellationRequested();
             if (Failure is not null) throw Failure;
             yield return new ChatResponseUpdate(ChatRole.Assistant, "ple") { FinishReason = ChatFinishReason.Stop };
+            if (Usage is not null)
+            {
+                // Duplicate cumulative reports must not be added together.
+                yield return new ChatResponseUpdate { Contents = [new UsageContent(Usage)] };
+                yield return new ChatResponseUpdate { Contents = [new UsageContent(Usage)] };
+            }
         }
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() => Disposed = true;

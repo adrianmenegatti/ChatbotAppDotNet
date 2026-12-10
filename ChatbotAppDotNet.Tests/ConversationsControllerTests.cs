@@ -116,7 +116,7 @@ public sealed class ConversationsControllerTests
         var wire = System.Text.Encoding.UTF8.GetString(body.ToArray());
         Assert.Equal("text/event-stream", controller.Response.ContentType);
         Assert.Equal("no", controller.Response.Headers["X-Accel-Buffering"]);
-        Assert.Equal("event: delta\ndata: {\"text\":\"Hello\\n\"}\n\nevent: delta\ndata: {\"text\":\"world\"}\n\nevent: done\ndata: {\"reply\":\"Hello\\nworld\"}\n\n", wire);
+        Assert.Equal("event: delta\ndata: {\"text\":\"Hello\\n\"}\n\nevent: delta\ndata: {\"text\":\"world\"}\n\nevent: done\ndata: {\"reply\":\"Hello\\nworld\",\"usage\":null}\n\n", wire);
     }
 
     [Fact]
@@ -178,12 +178,13 @@ public sealed class ConversationsControllerTests
         public Task<ConversationSnapshot> CreateAsync(CancellationToken token) => Task.FromResult(new ConversationSnapshot(Id, []));
         public Task<ConversationSnapshot?> GetAsync(Guid id, CancellationToken token) =>
             Task.FromResult<ConversationSnapshot?>(Missing ? null : new(Id, [new("user", "Hello")]));
-        public Task<string?> SendAsync(Guid id, string message, CancellationToken token, IReadOnlyList<ChatImage>? images = null,
+        public async Task<ChatHistoryMessage?> SendAsync(Guid id, string message, CancellationToken token, IReadOnlyList<ChatImage>? images = null,
         Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
         {
             LastSend = (id, message, token);
-            if (onDelta is not null && StreamHandler is not null) return StreamHandler(onDelta, token);
-            return Failure is null ? Task.FromResult<string?>(Missing ? null : "Reply") : Task.FromException<string?>(Failure);
+            if (onDelta is not null && StreamHandler is not null) return new ChatHistoryMessage("assistant", (await StreamHandler(onDelta, token))!);
+            if (Failure is not null) throw Failure;
+            return Missing ? null : new ChatHistoryMessage("assistant", "Reply");
         }
         public Task<ChatHistoryMessage?> GenerateImageAsync(Guid id, string prompt, string model, CancellationToken token) =>
             Failure is null ? Task.FromResult<ChatHistoryMessage?>(Missing ? null : new("assistant", "Generated image.", [new("image/png", ImageAttachmentTests.Png)])) : Task.FromException<ChatHistoryMessage?>(Failure);

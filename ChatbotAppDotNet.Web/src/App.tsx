@@ -1,4 +1,5 @@
 import { useConversation } from "./hooks/useConversation";
+import { ConversationTokens } from "./components/TokenMetrics";
 import { Composer } from "./components/Composer";
 import { MessageList } from "./components/MessageList";
 import { Icon } from "./components/Icon";
@@ -183,6 +184,7 @@ export default function App() {
             />
           )}
           <div className="bottom-area">
+            <ConversationTokens messages={chat.messages} />
             {chat.phase === "loading" && (
               <p className="loading-notice" role="status">
                 Restoring your conversation…

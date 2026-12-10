@@ -20,12 +20,14 @@ public sealed class ChatApiClientTests
                 return new HttpResponseMessage(HttpStatusCode.Created) { Content = JsonContent.Create(new Conversation(id, [])) };
             var body = await request.Content!.ReadFromJsonAsync<SendMessageRequest>();
             Assert.Equal("Hello", body!.Message);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new SendMessageResponse("Hi")) };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new SendMessageResponse("Hi", new TokenUsage(10, 5, 15))) };
         });
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         var client = new ChatApiClient(http);
         var conversation = await client.CreateConversationAsync(default);
-        Assert.Equal("Hi", await client.SendAsync(conversation.Id, "Hello", default));
+        var reply = await client.SendAsync(conversation.Id, "Hello", default);
+        Assert.Equal("Hi", reply.Reply);
+        Assert.Equal(new TokenUsage(10, 5, 15), reply.Usage);
         Assert.Equal(new[] { "POST /api/conversations", $"POST /api/conversations/{id}/messages" }, requests);
     }
 

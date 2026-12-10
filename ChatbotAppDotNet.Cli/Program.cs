@@ -27,6 +27,8 @@ try
     };
     var api = new ChatApiClient(httpClient);
     Guid? conversationId = null;
+    long totalTokens = 0;
+    var missingUsage = false;
     Console.WriteLine("Welcome to Chatbot!");
     Console.WriteLine("Enter a message or type 'exit' to end the conversation.");
     while (true)
@@ -49,7 +51,12 @@ try
             conversationId = conversation.Id;
         }
         var reply = await api.SendAsync(conversationId.Value, prompt, cancellation.Token);
-        Console.WriteLine($"Assistant: {reply}");
+        Console.WriteLine($"Assistant: {reply.Reply}");
+        var usage = reply.Usage;
+        totalTokens += usage?.TotalTokens ?? 0;
+        missingUsage |= usage?.TotalTokens is null;
+        Console.WriteLine($"Tokens: input {usage?.InputTokens?.ToString() ?? "unavailable"}, output {usage?.OutputTokens?.ToString() ?? "unavailable"}, total {usage?.TotalTokens?.ToString() ?? "unavailable"}");
+        Console.WriteLine($"Conversation tokens: {totalTokens}{(missingUsage ? " (partial; some usage unavailable)" : "")}");
         Console.WriteLine();
     }
 }

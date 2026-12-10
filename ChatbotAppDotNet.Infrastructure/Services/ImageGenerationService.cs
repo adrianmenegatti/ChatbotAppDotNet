@@ -9,7 +9,7 @@ namespace ChatbotAppDotNet.Infrastructure.Services;
 
 public sealed class ImageGenerationService(IImageClientFactory clients) : IImageGenerationService
 {
-    public async Task<ChatImage> GenerateAsync(string prompt, string model, CancellationToken cancellationToken)
+    public async Task<GeneratedImageResult> GenerateAsync(string prompt, string model, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         // Bound the entire generation operation, including discovery, not just individual network reads.
@@ -32,7 +32,11 @@ public sealed class ImageGenerationService(IImageClientFactory clients) : IImage
                 !bytes.Value.Span.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
                 throw new InvalidDataException("Expected one PNG image of at most 20 MiB.");
             timeout.Token.ThrowIfCancellationRequested();
-            return new ChatImage("image/png", Convert.ToBase64String(bytes.Value.Span));
+#pragma warning disable OPENAI001 // Image token usage is experimental in the pinned SDK.
+            var usage = response.Value.Usage;
+            var tokens = usage is null ? null : TokenUsage.FromCounts(usage.InputTokenCount, usage.OutputTokenCount, usage.TotalTokenCount);
+#pragma warning restore OPENAI001
+            return new GeneratedImageResult(new ChatImage("image/png", Convert.ToBase64String(bytes.Value.Span)), tokens);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {

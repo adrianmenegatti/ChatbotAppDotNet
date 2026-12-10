@@ -46,5 +46,8 @@ public sealed class StoredMessage
     public string Role { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
     public string? ImagesJson { get; set; }
+    public long? InputTokens { get; set; }
+    public long? OutputTokens { get; set; }
+    public long? TotalTokens { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }

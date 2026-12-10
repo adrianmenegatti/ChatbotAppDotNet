@@ -44,7 +44,7 @@ public sealed class ConversationsController(IConversationService conversations) 
         {
             var response = await conversations.SendAsync(id, request.Message?.Trim() ?? string.Empty, cancellationToken,
                 request.Images?.Select(image => new ChatImage(image.MediaType, image.Base64Data)).ToArray(), model: request.Model);
-            return response is null ? NotFound() : Ok(new SendMessageResponse(response));
+            return response is null ? NotFound() : Ok(new SendMessageResponse(response.Content, ToUsage(response.Usage)));
         }
         catch (InvalidModelException)
         {
@@ -81,7 +81,7 @@ public sealed class ConversationsController(IConversationService conversations) 
                 (text, token) => WriteEventAsync("delta", new { text }, token), request.Model);
             if (reply is null) return NotFound();
             // Completion is acknowledged only after the whole turn has committed to storage.
-            await WriteEventAsync("done", new { reply }, cancellationToken);
+            await WriteEventAsync("done", new SendMessageResponse(reply.Content, ToUsage(reply.Usage)), cancellationToken);
             return new EmptyResult();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -112,7 +112,7 @@ public sealed class ConversationsController(IConversationService conversations) 
             Response.Headers["X-Accel-Buffering"] = "no";
             HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         }
-        await Response.WriteAsync($"event: {name}\ndata: {JsonSerializer.Serialize(data)}\n\n", cancellationToken);
+        await Response.WriteAsync($"event: {name}\ndata: {JsonSerializer.Serialize(data, JsonSerializerOptions.Web)}\n\n", cancellationToken);
         await Response.Body.FlushAsync(cancellationToken);
     }
 
@@ -125,7 +125,7 @@ public sealed class ConversationsController(IConversationService conversations) 
         {
             var message = await conversations.GenerateImageAsync(id, request.Prompt.Trim(), request.Model, cancellationToken);
             return message is null ? NotFound() : Ok(new ConversationMessage(message.Role, message.Content,
-                message.Images?.Select(image => new ImageAttachment(image.MediaType, image.Base64Data)).ToArray()));
+                message.Images?.Select(image => new ImageAttachment(image.MediaType, image.Base64Data)).ToArray(), ToUsage(message.Usage)));
         }
         catch (InvalidModelException)
         {
@@ -150,8 +150,11 @@ public sealed class ConversationsController(IConversationService conversations) 
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken) =>
         await conversations.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
+    private static ChatbotAppDotNet.Contracts.TokenUsage? ToUsage(ChatbotAppDotNet.Application.Models.TokenUsage? usage) =>
+        usage is null ? null : new(usage.InputTokens, usage.OutputTokens, usage.TotalTokens);
+
     private static Conversation ToContract(ConversationSnapshot conversation) =>
         new(conversation.Id, conversation.Messages.Select(message =>
             new ConversationMessage(message.Role, message.Content,
-                message.Images?.Select(image => new ImageAttachment(image.MediaType, image.Base64Data)).ToArray())).ToArray());
+                message.Images?.Select(image => new ImageAttachment(image.MediaType, image.Base64Data)).ToArray(), ToUsage(message.Usage))).ToArray());
 }

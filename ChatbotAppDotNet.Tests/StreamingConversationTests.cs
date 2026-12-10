@@ -18,7 +18,7 @@ public sealed class StreamingConversationTests
         var reply = await store.SendAsync(id, "Image color?", default, [new("image/png", ImageAttachmentTests.Png)],
             async (text, token) => { chunks.Add(text); Assert.Empty((await store.GetAsync(id, token))!.Messages); });
         Assert.Equal(new[] { "Pur", "ple" }, chunks);
-        Assert.Equal("Purple", reply);
+        Assert.Equal("Purple", reply!.Content);
         using var reopened = new SqliteTestDatabase(database.Filename);
         var history = (await reopened.Store().GetAsync(id, default))!.Messages;
         Assert.Equal(2, history.Count);
