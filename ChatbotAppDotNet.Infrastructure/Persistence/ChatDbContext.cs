@@ -45,5 +45,6 @@ public sealed class StoredMessage
     public long Sequence { get; set; }
     public string Role { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
+    public string? ImagesJson { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }

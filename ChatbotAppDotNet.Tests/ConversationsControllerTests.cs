@@ -110,7 +110,7 @@ public sealed class ConversationsControllerTests
         public Task<ConversationSnapshot> CreateAsync(CancellationToken token) => Task.FromResult(new ConversationSnapshot(Id, []));
         public Task<ConversationSnapshot?> GetAsync(Guid id, CancellationToken token) =>
             Task.FromResult<ConversationSnapshot?>(Missing ? null : new(Id, [new("user", "Hello")]));
-        public Task<string?> SendAsync(Guid id, string message, CancellationToken token)
+        public Task<string?> SendAsync(Guid id, string message, CancellationToken token, IReadOnlyList<ChatImage>? images = null)
         {
             LastSend = (id, message, token);
             return Failure is null ? Task.FromResult<string?>(Missing ? null : "Reply") : Task.FromException<string?>(Failure);

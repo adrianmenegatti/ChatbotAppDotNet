@@ -31,7 +31,9 @@ export default function App() {
   const chat = useConversation();
   const sending = chat.phase === "sending";
   const ready = chat.phase === "ready";
-  const userMessageCount = chat.messages.filter((message) => message.role === "user").length;
+  const userMessageCount = chat.messages.filter(
+    (message) => message.role === "user",
+  ).length;
   const title =
     chat.messages.find((message) => message.role === "user")?.content ||
     "A fresh start";
@@ -162,6 +164,8 @@ export default function App() {
               </div>
             )}
             <Composer
+              images={chat.images}
+              onImagesChange={chat.setImages}
               draft={chat.draft}
               onChange={chat.setDraft}
               onSend={() => {

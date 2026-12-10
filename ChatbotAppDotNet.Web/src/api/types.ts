@@ -2,6 +2,7 @@
 export interface ConversationMessage {
   role: "user" | "assistant";
   content: string;
+  images?: ImageAttachment[] | null;
 }
 export interface Conversation {
   id: string;
@@ -11,3 +12,11 @@ export interface SendMessageResponse {
   reply: string;
 }
 export const MAX_MESSAGE_LENGTH = 16_000;
+
+export interface ImageAttachment {
+  mediaType: string;
+  base64Data: string;
+}
+export const MAX_IMAGES = 4;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];

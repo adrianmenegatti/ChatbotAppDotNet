@@ -46,6 +46,17 @@ function Message({ message }: { message: ConversationMessage }) {
         ) : (
           <p className="user-text">{message.content}</p>
         )}
+        {!!message.images?.length && (
+          <div className="image-previews">
+            {message.images.map((image, index) => (
+              <img
+                key={index}
+                src={`data:${image.mediaType};base64,${image.base64Data}`}
+                alt={`Attached image ${index + 1}`}
+              />
+            ))}
+          </div>
+        )}
         {assistant && (
           <button
             className="copy-button"
@@ -70,7 +81,7 @@ export function MessageList({
   pending,
 }: {
   messages: ConversationMessage[];
-  pending: string | null;
+  pending: ConversationMessage | null;
 }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -88,7 +99,7 @@ export function MessageList({
       ))}
       {pending && (
         <>
-          <Message message={{ role: "user", content: pending }} />
+          <Message message={pending} />
           <div className="thinking" role="status">
             <span className="avatar assistant-avatar">
               <Icon name="spark" size={17} />

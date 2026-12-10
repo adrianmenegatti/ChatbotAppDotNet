@@ -68,12 +68,14 @@ describe("conversation UI", () => {
       id,
       "Hello",
       expect.any(AbortSignal),
+      [],
     );
     expect(api.send).toHaveBeenNthCalledWith(
       2,
       id,
       "Follow-up",
       expect.any(AbortSignal),
+      [],
     );
   });
 
@@ -249,4 +251,81 @@ describe("conversation UI", () => {
     expect(screen.getByRole("textbox")).toHaveValue("First\nSecond");
     expect(api.send).not.toHaveBeenCalled();
   });
+});
+
+const png = new File(
+  [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+  "image.png",
+  { type: "image/png" },
+);
+it("encodes an image, sends without text, and keeps it in the transcript", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.upload(screen.getByLabelText("Attach images"), png);
+  expect(await screen.findByAltText("Selected image 1")).toHaveAttribute(
+    "src",
+    "data:image/png;base64,iVBORw0KGgo=",
+  );
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Hello back");
+  expect(api.send).toHaveBeenCalledWith(id, "", expect.any(AbortSignal), [
+    { mediaType: "image/png", base64Data: "iVBORw0KGgo=" },
+  ]);
+  expect(screen.queryByAltText("Selected image 1")).not.toBeInTheDocument();
+  expect(screen.getByAltText("Attached image 1")).toBeInTheDocument();
+});
+it("preserves image attachments after failure and allows removing them", async () => {
+  api.send.mockRejectedValueOnce(new ApiError(502, "Try again"));
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.upload(screen.getByLabelText("Attach images"), png);
+  await screen.findByAltText("Selected image 1");
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByRole("alert");
+  await ready();
+  expect(screen.getByAltText("Selected image 1")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Remove image 1" }));
+  expect(screen.queryByAltText("Selected image 1")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+});
+it("rejects unsupported, oversized, and excessive uploads", async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  render(<App />);
+  await ready();
+  const input = screen.getByLabelText("Attach images");
+  await user.upload(
+    input,
+    new File(["<svg/>"], "image.svg", { type: "image/svg+xml" }),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("PNG, JPEG or WebP");
+  await user.upload(
+    input,
+    new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", {
+      type: "image/png",
+    }),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("5 MB");
+  await user.upload(input, [png, png, png, png, png]);
+  expect(screen.getByRole("alert")).toHaveTextContent("at most four");
+  expect(api.send).not.toHaveBeenCalled();
+});
+it("restores attached images from the API", async () => {
+  sessionStorage.setItem(SESSION_KEY, id);
+  api.get.mockResolvedValueOnce({
+    id,
+    messages: [
+      {
+        role: "user",
+        content: "Look",
+        images: [{ mediaType: "image/png", base64Data: "iVBORw0KGgo=" }],
+      },
+    ],
+  });
+  render(<App />);
+  expect(await screen.findByAltText("Attached image 1")).toHaveAttribute(
+    "src",
+    "data:image/png;base64,iVBORw0KGgo=",
+  );
 });

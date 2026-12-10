@@ -190,7 +190,7 @@ public sealed class SqliteConversationServiceTests
     {
         using var database = new SqliteTestDatabase();
         await using var db = database.CreateDbContext();
-        Assert.Single(await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(2, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
     }

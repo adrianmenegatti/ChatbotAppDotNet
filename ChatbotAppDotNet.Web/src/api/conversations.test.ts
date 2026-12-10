@@ -60,16 +60,14 @@ describe("HTTP conversation client", () => {
   it("rejects malformed successful responses", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              id,
-              messages: [{ role: "system", content: "Unexpected" }],
-            }),
-          ),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            id,
+            messages: [{ role: "system", content: "Unexpected" }],
+          }),
         ),
+      ),
     );
     await expect(conversationsApi.get(id)).rejects.toThrow(
       "unexpected response",

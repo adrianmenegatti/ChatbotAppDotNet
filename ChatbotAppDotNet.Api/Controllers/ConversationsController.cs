@@ -28,6 +28,7 @@ public sealed class ConversationsController(IConversationService conversations) 
     }
 
     [HttpPost("{id:guid}/messages")]
+    [RequestSizeLimit(29_000_000)]
     [ProducesResponseType<SendMessageResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -39,7 +40,8 @@ public sealed class ConversationsController(IConversationService conversations) 
     {
         try
         {
-            var response = await conversations.SendAsync(id, request.Message.Trim(), cancellationToken);
+            var response = await conversations.SendAsync(id, request.Message?.Trim() ?? string.Empty, cancellationToken,
+                request.Images?.Select(image => new ChatImage(image.MediaType, image.Base64Data)).ToArray());
             return response is null ? NotFound() : Ok(new SendMessageResponse(response));
         }
         catch (ConversationConflictException)
@@ -67,5 +69,6 @@ public sealed class ConversationsController(IConversationService conversations) 
         await conversations.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
     private static Conversation ToContract(ConversationSnapshot conversation) =>
         new(conversation.Id, conversation.Messages.Select(message =>
-            new ConversationMessage(message.Role, message.Content)).ToArray());
+            new ConversationMessage(message.Role, message.Content,
+                message.Images?.Select(image => new ImageAttachment(image.MediaType, image.Base64Data)).ToArray())).ToArray());
 }

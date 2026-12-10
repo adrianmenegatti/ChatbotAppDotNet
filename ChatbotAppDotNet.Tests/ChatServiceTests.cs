@@ -70,6 +70,23 @@ public sealed class ChatServiceTests
         Assert.True(Assert.Single(factory.Clients).Disposed);
     }
 
+    [Fact]
+    public async Task ChatAsync_SendsCurrentAndHistoricalImagesAsImageContent()
+    {
+        var factory = new FakeFactory();
+        ChatImage[] images = [new("image/png", ImageAttachmentTests.Png)];
+        await new ChatService(factory).ChatAsync("", [new("user", "Earlier", images)], default, images);
+        var request = Assert.Single(Assert.Single(factory.Clients).Requests);
+        foreach (var message in request.Skip(1))
+        {
+            var image = Assert.Single(message.Contents.OfType<DataContent>());
+            Assert.Equal("image/png", image.MediaType);
+            Assert.Equal(Convert.FromBase64String(ImageAttachmentTests.Png), image.Data.ToArray());
+        }
+        Assert.Equal("Earlier", request[1].Text);
+        Assert.DoesNotContain(request[2].Contents, part => part is TextContent);
+    }
+
     private sealed class FakeFactory : ILlmClientFactory
     {
         public List<FakeClient> Clients { get; } = [];

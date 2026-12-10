@@ -207,3 +207,32 @@ LLM calls are needed. They cover history, cancellation, failures, configuration,
 conversation isolation and ordering, controller results, request validation, and
 the CLI's HTTP client. Persistence tests cover restart recovery, atomic rollback,
 cascade deletion, cancellation, and concurrent updates.
+
+### Image attachments
+
+Use **Add images** in the React composer to select up to four PNG, JPEG or WebP images
+(maximum 5 MiB each). Previews can be removed before sending. Text is optional when
+images are attached. A failed send preserves both text and images for retry.
+
+The API accepts an optional `images` array alongside `message`:
+
+```json
+{
+  "message": "What is in this picture?",
+  "images": [{ "mediaType": "image/png", "base64Data": "<raw base64, without a data URL prefix>" }]
+}
+```
+
+The API validates the count, decoded size, base64 encoding, MIME type and file signature;
+it limits the HTTP request body to 29,000,000 bytes. Configure any production reverse
+proxy to allow that body size too. Existing text-only API and CLI requests still work.
+The configured model/deployment must support image input. The provider receives
+multimodal image content, not base64 embedded in the text prompt.
+
+`AddMessageImages` adds a nullable `ImagesJson` column to SQLite messages. The existing
+startup migration behavior applies it automatically (or run the existing EF database
+update command if automatic migration is disabled). Attachments are returned with
+conversation history and sent again to the model on follow-up turns. They are stored
+as base64 JSON for this small local app; long image-heavy conversations increase database,
+network and model context usage. Deleting a conversation also deletes its attachments.
+Only the conversation ID goes in browser session storage; unsent attachments stay in memory.

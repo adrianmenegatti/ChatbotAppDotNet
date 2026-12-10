@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, conversationsApi } from "../api/conversations";
-import { MAX_MESSAGE_LENGTH, type ConversationMessage } from "../api/types";
+import {
+  MAX_MESSAGE_LENGTH,
+  type ConversationMessage,
+  type ImageAttachment,
+} from "../api/types";
 
 export const SESSION_KEY = "chatbot.conversation-id";
 type Phase = "loading" | "ready" | "sending" | "missing" | "load-error";
@@ -28,9 +32,10 @@ function errorMessage(error: unknown) {
 export function useConversation() {
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [images, setImages] = useState<ImageAttachment[]>([]);
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<ConversationMessage | null>(null);
   const id = useRef<string | null>(storedId());
   const active = useRef<AbortController | null>(null);
   const busy = useRef(false);
@@ -92,7 +97,7 @@ export function useConversation() {
     if (
       busy.current ||
       phase !== "ready" ||
-      !prompt ||
+      (!prompt && images.length === 0) ||
       prompt.length > MAX_MESSAGE_LENGTH
     )
       return;
@@ -101,7 +106,7 @@ export function useConversation() {
     active.current = controller;
     setError(null);
     setPhase("sending");
-    setPending(prompt);
+    setPending({ role: "user", content: prompt, images });
     try {
       if (!id.current) {
         const created = await conversationsApi.create(controller.signal);
@@ -113,14 +118,16 @@ export function useConversation() {
         id.current,
         prompt,
         controller.signal,
+        images,
       );
       if (controller.signal.aborted) return;
       setMessages((previous) => [
         ...previous,
-        { role: "user", content: prompt },
+        { role: "user", content: prompt, images },
         { role: "assistant", content: reply },
       ]);
       setDraft("");
+      setImages([]);
       setPhase("ready");
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -166,6 +173,8 @@ export function useConversation() {
     messages,
     draft,
     setDraft,
+    images,
+    setImages,
     phase,
     error,
     pending,

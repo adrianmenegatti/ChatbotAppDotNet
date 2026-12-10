@@ -857,3 +857,50 @@ svg {
     scroll-behavior: auto !important;
   }
 }
+
+.image-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+.image-previews img {
+  display: block;
+  width: 120px;
+  height: 100px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #f0eef5;
+  border: 1px solid #e3dfeb;
+}
+.message-body .image-previews img {
+  width: auto;
+  max-width: min(280px, 100%);
+  height: auto;
+  max-height: 240px;
+}
+.image-preview {
+  position: relative;
+}
+.image-preview button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #d5cfdf;
+  background: white;
+  cursor: pointer;
+}
+.attachment-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.attachment-controls span {
+  font-size: 11px;
+  color: #777181;
+}

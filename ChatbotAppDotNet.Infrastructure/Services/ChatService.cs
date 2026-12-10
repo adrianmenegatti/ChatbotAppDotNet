@@ -7,9 +7,9 @@ namespace ChatbotAppDotNet.Infrastructure.Services;
 public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatService
 {
     public async Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+        if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentNullException.ThrowIfNull(history);
         using var client = llmClientFactory.CreateChatClient();
         List<ChatMessage> messages =
@@ -17,10 +17,19 @@ public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatServi
             new(ChatRole.System,
                 "You are a helpful chat assistant. Answer clearly and respect the question language.")
         ];
-        messages.AddRange(history.Select(message => new ChatMessage(new ChatRole(message.Role), message.Content)));
-        messages.Add(new ChatMessage(ChatRole.User, prompt));
+        messages.AddRange(history.Select(message => ToMessage(new ChatRole(message.Role), message.Content, message.Images)));
+        messages.Add(ToMessage(ChatRole.User, prompt, images));
         var response = await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return response.Text;
+    }
+
+    private static ChatMessage ToMessage(ChatRole role, string text, IReadOnlyList<ChatImage>? images)
+    {
+        List<AIContent> content = [];
+        if (!string.IsNullOrWhiteSpace(text)) content.Add(new TextContent(text));
+        if (images is not null)
+            content.AddRange(images.Select(image => new DataContent(Convert.FromBase64String(image.Base64Data), image.MediaType)));
+        return new ChatMessage(role, content);
     }
 }

@@ -2,6 +2,7 @@ using ChatbotAppDotNet.Application.Models;
 using ChatbotAppDotNet.Application.Services;
 using ChatbotAppDotNet.Application.Exceptions;
 using System.ClientModel;
+using System.Text.Json;
 using ChatbotAppDotNet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,25 +28,25 @@ public sealed class SqliteConversationService(
         var conversation = await db.Conversations.AsNoTracking().Include(item => item.Messages)
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         return conversation is null ? null : new ConversationSnapshot(id, conversation.Messages.OrderBy(message => message.Sequence)
-            .Select(message => new ChatHistoryMessage(message.Role, message.Content)).ToArray());
+            .Select(message => new ChatHistoryMessage(message.Role, message.Content, ReadImages(message.ImagesJson))).ToArray());
     }
 
-    public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken)
+    public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(message);
         using var lease = await locks.AcquireAsync(id, cancellationToken);
         await using var db = await database.CreateDbContextAsync(cancellationToken);
         var conversation = await db.Conversations.Include(item => item.Messages)
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
         if (conversation is null) return null;
         var history = conversation.Messages.OrderBy(item => item.Sequence)
-            .Select(item => new ChatHistoryMessage(item.Role, item.Content)).ToArray();
+            .Select(item => new ChatHistoryMessage(item.Role, item.Content, ReadImages(item.ImagesJson))).ToArray();
 
         // Do not hold a database transaction open while waiting for the provider.
         string reply;
         try
         {
-            reply = await chatService.ChatAsync(message, history, cancellationToken);
+            reply = await chatService.ChatAsync(message, history, cancellationToken, images);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -61,7 +62,8 @@ public sealed class SqliteConversationService(
         db.Messages.Add(new StoredMessage
         {
             Id = Guid.NewGuid(), ConversationId = id, Sequence = sequence,
-            Role = "user", Content = message, CreatedAtUtc = now
+            Role = "user", Content = message, CreatedAtUtc = now,
+            ImagesJson = images is { Count: > 0 } ? JsonSerializer.Serialize(images) : null
         });
         db.Messages.Add(new StoredMessage
         {
@@ -81,6 +83,9 @@ public sealed class SqliteConversationService(
         }
         return reply;
     }
+
+    private static ChatImage[]? ReadImages(string? json) =>
+        json is null ? null : JsonSerializer.Deserialize<ChatImage[]>(json);
 
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {

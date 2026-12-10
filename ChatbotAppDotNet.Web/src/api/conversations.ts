@@ -1,4 +1,9 @@
-import type { Conversation, SendMessageResponse } from "./types";
+import {
+  IMAGE_TYPES,
+  type ImageAttachment,
+  type Conversation,
+  type SendMessageResponse,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -11,7 +16,8 @@ export class ApiError extends Error {
 }
 
 const errors: Record<number, string> = {
-  400: "This message could not be accepted. Check its length and try again.",
+  400: "This message could not be accepted. Check its text and image attachments and try again.",
+  413: "These attachments are too large. Remove an image and try again.",
   404: "This conversation is no longer available. Start a new one to continue.",
   409: "The conversation changed while you were sending. Review the refreshed history before trying again.",
   502: "The assistant could not respond. Please try again in a moment.",
@@ -66,7 +72,15 @@ function conversation(value: unknown): Conversation {
       (message) =>
         message &&
         ["user", "assistant"].includes(message.role) &&
-        typeof message.content === "string",
+        typeof message.content === "string" &&
+        (message.images == null ||
+          (Array.isArray(message.images) &&
+            message.images.every(
+              (image) =>
+                image &&
+                IMAGE_TYPES.includes(image.mediaType) &&
+                typeof image.base64Data === "string",
+            ))),
     )
   )
     throw new ApiError(
@@ -89,12 +103,13 @@ export const conversationsApi = {
     id: string,
     message: string,
     signal?: AbortSignal,
+    images?: ImageAttachment[],
   ): Promise<string> {
     const data = (await request(
       `/${encodeURIComponent(id)}/messages`,
       "POST",
       signal,
-      { message },
+      { message, ...(images?.length ? { images } : {}) },
     )) as SendMessageResponse | null;
     if (!data || typeof data.reply !== "string")
       throw new ApiError(
