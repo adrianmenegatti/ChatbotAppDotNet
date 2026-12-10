@@ -29,8 +29,8 @@ internal sealed class SqliteTestDatabase : IDbContextFactory<ChatDbContext>, IDi
     }
 
     public ChatDbContext CreateDbContext() => new(options);
-    public SqliteConversationService Store(IChatService? chat = null, ConversationLocks? locks = null) =>
-        new(this, chat ?? new StubChat(), locks ?? Locks);
+    public SqliteConversationService Store(IChatService? chat = null, ConversationLocks? locks = null, IImageGenerationService? imageService = null) =>
+        new(this, chat ?? new StubChat(), locks ?? Locks, imageService ?? new StubImageGeneration());
 
     public void Dispose()
     {
@@ -59,4 +59,11 @@ internal sealed class StubChat : IChatService
         if (Failure is not null) return Task.FromException<string>(Failure);
         return Handler?.Invoke(prompt, history, cancellationToken) ?? Task.FromResult($"Reply: {prompt}");
     }
+}
+
+internal sealed class StubImageGeneration : IImageGenerationService
+{
+    public Func<CancellationToken, Task<ChatImage>>? Handler { get; set; }
+    public Task<ChatImage> GenerateAsync(string prompt, string model, CancellationToken cancellationToken) =>
+        Handler?.Invoke(cancellationToken) ?? Task.FromResult(new ChatImage("image/png", ImageAttachmentTests.Png));
 }

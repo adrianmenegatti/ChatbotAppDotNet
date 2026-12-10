@@ -21,6 +21,7 @@ vi.mock("./api/conversations", async (importOriginal) => {
       send: vi.fn(),
       stream: vi.fn(),
       models: vi.fn(),
+      generateImage: vi.fn(),
     },
   };
 });
@@ -439,4 +440,96 @@ it("blocks sends when discovery fails and allows retry", async () => {
   expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue(
     "model-a",
   );
+});
+
+it("generates an image, renders a download, and returns to chat", async () => {
+  api.models.mockResolvedValue({
+    defaultModel: "model-a",
+    models: ["model-a", "gpt-image-test"],
+    imageModels: ["gpt-image-test"],
+  });
+  let finish!: (value: {
+    role: "assistant";
+    content: string;
+    images: { mediaType: string; base64Data: string }[];
+  }) => void;
+  api.generateImage.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.click(screen.getByRole("button", { name: "Create image" }));
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue(
+    "gpt-image-test",
+  );
+  await user.type(screen.getByRole("textbox"), "An orange boat{Enter}");
+  await screen.findByText(/Generating your image/);
+  expect(api.generateImage).toHaveBeenCalledWith(
+    id,
+    "An orange boat",
+    "gpt-image-test",
+    expect.any(AbortSignal),
+  );
+  expect(api.stream).not.toHaveBeenCalled();
+  await act(async () =>
+    finish({
+      role: "assistant",
+      content: "Generated image.",
+      images: [{ mediaType: "image/png", base64Data: "iVBORw0KGgo=" }],
+    }),
+  );
+  await screen.findByAltText("Generated image 1");
+  expect(screen.getByRole("link", { name: "Download image" })).toHaveAttribute(
+    "download",
+    "generated-image-1.png",
+  );
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Chat" }));
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue(
+    "model-a",
+  );
+});
+it("retains the prompt after generation fails and never automatically retries", async () => {
+  api.models.mockResolvedValue({
+    defaultModel: "model-a",
+    models: ["model-a", "gpt-image-test"],
+    imageModels: ["gpt-image-test"],
+  });
+  api.generateImage.mockRejectedValue(new ApiError(502, "Generation failed"));
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.click(screen.getByRole("button", { name: "Create image" }));
+  await user.type(screen.getByRole("textbox"), "A boat{Enter}");
+  await screen.findByRole("alert");
+  await ready();
+  expect(screen.getByRole("textbox")).toHaveValue("A boat");
+  expect(api.generateImage).toHaveBeenCalledTimes(1);
+  expect(api.get).toHaveBeenCalledTimes(1);
+});
+it("blocks image generation with pending attachments without discarding them", async () => {
+  api.models.mockResolvedValue({
+    defaultModel: "model-a",
+    models: ["model-a", "gpt-image-test"],
+    imageModels: ["gpt-image-test"],
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.upload(screen.getByLabelText("Attach images"), png);
+  await screen.findByAltText("Selected image 1");
+  await user.click(screen.getByRole("button", { name: "Create image" }));
+  await user.type(screen.getByRole("textbox"), "A boat{Enter}");
+  expect(screen.getByRole("button", { name: "Generate image" })).toBeDisabled();
+  expect(screen.getByAltText("Selected image 1")).toBeInTheDocument();
+  expect(api.generateImage).not.toHaveBeenCalled();
+});
+it("disables creation when no image model is available", async () => {
+  render(<App />);
+  await ready();
+  expect(screen.getByRole("button", { name: "Create image" })).toBeDisabled();
 });

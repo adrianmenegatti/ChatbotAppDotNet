@@ -185,6 +185,8 @@ public sealed class ConversationsControllerTests
             if (onDelta is not null && StreamHandler is not null) return StreamHandler(onDelta, token);
             return Failure is null ? Task.FromResult<string?>(Missing ? null : "Reply") : Task.FromException<string?>(Failure);
         }
+        public Task<ChatHistoryMessage?> GenerateImageAsync(Guid id, string prompt, string model, CancellationToken token) =>
+            Failure is null ? Task.FromResult<ChatHistoryMessage?>(Missing ? null : new("assistant", "Generated image.", [new("image/png", ImageAttachmentTests.Png)])) : Task.FromException<ChatHistoryMessage?>(Failure);
         public Task<bool> DeleteAsync(Guid id, CancellationToken token) => Task.FromResult(!Missing);
     }
 }

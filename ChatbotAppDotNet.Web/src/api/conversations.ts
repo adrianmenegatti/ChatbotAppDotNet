@@ -2,6 +2,7 @@ import {
   IMAGE_TYPES,
   type ImageAttachment,
   type Conversation,
+  type ConversationMessage,
   type SendMessageResponse,
 } from "./types";
 
@@ -29,13 +30,14 @@ async function request(
   method: string,
   signal?: AbortSignal,
   body?: unknown,
+  timeout = 120_000,
 ): Promise<unknown> {
   try {
     const response = await fetch(`/api/conversations${path}`, {
       method,
       signal: AbortSignal.any([
         ...(signal ? [signal] : []),
-        AbortSignal.timeout(120_000),
+        AbortSignal.timeout(timeout),
       ]),
       headers:
         body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -191,9 +193,34 @@ async function streamReply(
 
 export const conversationsApi = {
   stream: streamReply,
+  async generateImage(
+    id: string,
+    prompt: string,
+    model: string,
+    signal?: AbortSignal,
+  ): Promise<ConversationMessage> {
+    const result = await request(
+      `/${encodeURIComponent(id)}/images`,
+      "POST",
+      signal,
+      { prompt, model },
+      300_000,
+    );
+    const validated = conversation({ id, messages: [result] }).messages[0];
+    if (validated.role !== "assistant" || !validated.images?.length)
+      throw new ApiError(
+        0,
+        "The service returned an unexpected image response.",
+      );
+    return validated;
+  },
   async models(
     signal?: AbortSignal,
-  ): Promise<{ defaultModel: string; models: string[] }> {
+  ): Promise<{
+    defaultModel: string;
+    models: string[];
+    imageModels?: string[];
+  }> {
     try {
       const response = await fetch("/api/models", {
         signal: AbortSignal.any([
@@ -210,6 +237,15 @@ export const conversationsApi = {
           (model: unknown) => typeof model === "string" && model.length > 0,
         ) ||
         !data.models.includes(data.defaultModel)
+      )
+        throw new Error();
+      if (
+        data.imageModels !== undefined &&
+        (!Array.isArray(data.imageModels) ||
+          !data.imageModels.every(
+            (model: unknown) =>
+              typeof model === "string" && data.models.includes(model),
+          ))
       )
         throw new Error();
       return data;

@@ -4,6 +4,40 @@ import remarkGfm from "remark-gfm";
 import type { ConversationMessage } from "../api/types";
 import { Icon } from "./Icon";
 
+function GeneratedImage({
+  image,
+  index,
+}: {
+  image: NonNullable<ConversationMessage["images"]>[number];
+  index: number;
+}) {
+  const [downloadUrl, setDownloadUrl] = useState("");
+  const dataUrl = `data:${image.mediaType};base64,${image.base64Data}`;
+  useEffect(() => {
+    if (!URL.createObjectURL) return;
+    const bytes = Uint8Array.from(atob(image.base64Data), (char) =>
+      char.charCodeAt(0),
+    );
+    const url = URL.createObjectURL(
+      new Blob([bytes], { type: image.mediaType }),
+    );
+    setDownloadUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image.base64Data, image.mediaType]);
+  return (
+    <div className="generated-image">
+      <img src={dataUrl} alt={`Generated image ${index + 1}`} />
+      <a
+        className="text-button"
+        href={downloadUrl || dataUrl}
+        download={`generated-image-${index + 1}.png`}
+      >
+        Download image
+      </a>
+    </div>
+  );
+}
+
 function Message({
   message,
   streaming = false,
@@ -54,13 +88,17 @@ function Message({
         )}
         {!!message.images?.length && (
           <div className="image-previews">
-            {message.images.map((image, index) => (
-              <img
-                key={index}
-                src={`data:${image.mediaType};base64,${image.base64Data}`}
-                alt={`Attached image ${index + 1}`}
-              />
-            ))}
+            {message.images.map((image, index) =>
+              assistant ? (
+                <GeneratedImage key={index} image={image} index={index} />
+              ) : (
+                <img
+                  key={index}
+                  src={`data:${image.mediaType};base64,${image.base64Data}`}
+                  alt={`Attached image ${index + 1}`}
+                />
+              ),
+            )}
           </div>
         )}
         {assistant && !streaming && (
@@ -86,10 +124,12 @@ export function MessageList({
   messages,
   pending,
   partialReply,
+  generatingImage = false,
 }: {
   messages: ConversationMessage[];
   pending: ConversationMessage | null;
   partialReply: string;
+  generatingImage?: boolean;
 }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -119,7 +159,11 @@ export function MessageList({
               <Icon name="spark" size={17} />
             </span>
             <span>
-              {partialReply ? "Responding" : "Thinking"}
+              {generatingImage
+                ? "Generating your image"
+                : partialReply
+                  ? "Responding"
+                  : "Thinking"}
               <span className="thinking-dots">…</span>
             </span>
           </div>

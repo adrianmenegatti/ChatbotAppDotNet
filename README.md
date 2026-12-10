@@ -292,3 +292,40 @@ conversation history and images; the choice is disabled while a reply is streami
 The choice applies per request and does not change server configuration. The provider
 list does not reliably advertise chat/image capabilities: choose a model that supports
 the inputs you send. Provider rejection leaves your draft available for retry.
+
+### Image generation
+
+Choose **Create image**, select an image model, and describe a new image. The API
+uses the SDK `ImageClient`, created by `LlmClientFactory` with the same provider
+endpoint and credentials as the chat client, to call `/images/generations`.
+The SDK-specific `IImageClientFactory` stays in Infrastructure; Application still
+depends only on `IImageGenerationService`. The pinned SDK marks the explicit PNG
+output-format option experimental, so that single option has a local diagnostic suppression.
+The provider's discovered `gpt-image-*` models appear in this mode; `/api/models`
+now includes an `imageModels` array. This adapter currently supports the GPT Image
+PNG generation contract. Other image model families/custom aliases need an adapter
+or capability mapping before they can be used here.
+
+`POST /api/conversations/{id}/images` accepts:
+
+```json
+{ "prompt": "An orange sailboat on a blue lake", "model": "gpt-image-2" }
+```
+
+It returns an assistant `ConversationMessage` with base64 PNG data in `images`.
+The prompt and completed image are saved atomically with the conversation using the
+existing `ImagesJson` column; no migration is needed. A model must both support this
+adapter and appear in the live provider list. Images are 1024 × 1024; one is generated
+per request. The provider timeout is four minutes and the browser allows five minutes.
+Failed/cancelled generation saves no partial turn and preserves the draft. There is
+no automatic generation retry, including after a lost response: history is reconciled
+first to avoid silently generating and charging for another image.
+
+The UI displays generation progress, then an image and a PNG download link. Generated
+images survive refresh and are available as image context when you switch back to Chat
+and ask follow-up questions. Image generation uses the current prompt only; image editing
+and conversational image revisions are not implemented. Remove pending attachments or
+switch to Chat before submitting a generation request. Image responses are bounded to
+20 MiB decoded PNG data and stored inline in SQLite for this small local application.
+
+Provider request format: [OpenAI image generation API](https://developers.openai.com/api/reference/resources/images/methods/generate).

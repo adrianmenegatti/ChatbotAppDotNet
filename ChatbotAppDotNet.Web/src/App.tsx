@@ -27,6 +27,30 @@ const suggestions = [
   },
 ] as const;
 
+const imageSuggestions = [
+  {
+    icon: "book",
+    title: "Imagine a landscape",
+    text: "Set the scene",
+    prompt:
+      "A quiet mountain lake at sunrise, soft pastel colors, watercolor illustration.",
+  },
+  {
+    icon: "bulb",
+    title: "Design an icon",
+    text: "Keep it simple",
+    prompt:
+      "A minimal purple rocket icon on a pale lavender background, clean geometric shapes, no text.",
+  },
+  {
+    icon: "layers",
+    title: "Illustrate an idea",
+    text: "Make it visual",
+    prompt:
+      "A playful illustration of a tiny robot tending a rooftop garden, warm colors, no text.",
+  },
+] as const;
+
 export default function App() {
   const chat = useConversation();
   const sending = chat.phase === "sending";
@@ -122,25 +146,31 @@ export default function App() {
                 <Icon name="spark" size={38} />
               </div>
               <p className="eyebrow">A SPACE FOR YOUR NEXT THOUGHT</p>
-              <h1 id="welcome-title">What’s on your mind?</h1>
+              <h1 id="welcome-title">
+                {chat.imageMode
+                  ? "What would you like to create?"
+                  : "What’s on your mind?"}
+              </h1>
               <p className="welcome-description">
                 Find a little clarity, follow your curiosity,
                 <br className="desktop-break" /> or turn a rough idea into a
                 next step.
               </p>
               <div className="suggestions">
-                {suggestions.map((suggestion) => (
-                  <button
-                    key={suggestion.title}
-                    className="suggestion"
-                    disabled={!ready}
-                    onClick={() => chat.setDraft(suggestion.prompt)}
-                  >
-                    <Icon name={suggestion.icon} size={22} />
-                    <strong>{suggestion.title}</strong>
-                    <span>{suggestion.text}</span>
-                  </button>
-                ))}
+                {(chat.imageMode ? imageSuggestions : suggestions).map(
+                  (suggestion) => (
+                    <button
+                      key={suggestion.title}
+                      className="suggestion"
+                      disabled={!ready}
+                      onClick={() => chat.setDraft(suggestion.prompt)}
+                    >
+                      <Icon name={suggestion.icon} size={22} />
+                      <strong>{suggestion.title}</strong>
+                      <span>{suggestion.text}</span>
+                    </button>
+                  ),
+                )}
               </div>
             </section>
           )}
@@ -149,6 +179,7 @@ export default function App() {
               messages={chat.messages}
               pending={chat.pending}
               partialReply={chat.partialReply}
+              generatingImage={chat.imageMode}
             />
           )}
           <div className="bottom-area">
@@ -182,7 +213,29 @@ export default function App() {
                 )}
               </div>
             )}
+            <div className="mode-switch" aria-label="Response mode">
+              <button
+                type="button"
+                aria-pressed={!chat.imageMode}
+                disabled={!ready}
+                onClick={() => chat.switchMode(false)}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                aria-pressed={chat.imageMode}
+                disabled={!ready || !chat.canGenerateImages}
+                onClick={() => chat.switchMode(true)}
+              >
+                Create image
+              </button>
+              {!chat.canGenerateImages && ready && (
+                <span>No image generation models available</span>
+              )}
+            </div>
             <Composer
+              imageMode={chat.imageMode}
               images={chat.images}
               onImagesChange={chat.setImages}
               draft={chat.draft}

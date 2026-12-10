@@ -22,8 +22,11 @@ public static class DependencyInjection
         services.AddSingleton<IModelCatalog>(provider => new ModelCatalog(
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("ModelDiscovery"),
             provider.GetRequiredService<IOptions<LlmOptions>>()));
-        services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
+        services.AddSingleton<LlmClientFactory>();
+        services.AddSingleton<ILlmClientFactory>(provider => provider.GetRequiredService<LlmClientFactory>());
+        services.AddSingleton<IImageClientFactory>(provider => provider.GetRequiredService<LlmClientFactory>());
         services.AddTransient<IChatService, ChatService>();
+        services.AddTransient<IImageGenerationService, ImageGenerationService>();
         services.AddSingleton<ConversationLocks>();
         services.AddScoped<IConversationService, SqliteConversationService>();
         var connectionString = SqliteDatabase.ResolveConnectionString(

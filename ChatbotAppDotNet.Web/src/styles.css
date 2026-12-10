@@ -926,3 +926,45 @@ svg {
   outline: 2px solid #7961cf;
   outline-offset: 2px;
 }
+
+.mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.mode-switch button {
+  background: white;
+  border: 1px solid #ded9e9;
+  border-radius: 20px;
+  padding: 8px 16px;
+  color: #655d76;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.mode-switch button[aria-pressed="true"] {
+  background: #ede8fc;
+  border-color: #b6a4ed;
+  color: #5f45a5;
+}
+.mode-switch button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mode-switch span,
+.generation-help {
+  color: #777181;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.message-body .generated-image {
+  max-width: 100%;
+}
+.message-body .generated-image img {
+  width: min(440px, 100%);
+  max-width: 100%;
+  max-height: none;
+  margin-bottom: 10px;
+}

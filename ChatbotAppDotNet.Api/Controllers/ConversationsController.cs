@@ -116,6 +116,35 @@ public sealed class ConversationsController(IConversationService conversations) 
         await Response.Body.FlushAsync(cancellationToken);
     }
 
+    [HttpPost("{id:guid}/images")]
+    [RequestSizeLimit(100_000)]
+    [ProducesResponseType<ConversationMessage>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ConversationMessage>> GenerateImage(Guid id, GenerateImageRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var message = await conversations.GenerateImageAsync(id, request.Prompt.Trim(), request.Model, cancellationToken);
+            return message is null ? NotFound() : Ok(new ConversationMessage(message.Role, message.Content,
+                message.Images?.Select(image => new ImageAttachment(image.MediaType, image.Base64Data)).ToArray()));
+        }
+        catch (InvalidModelException)
+        {
+            return Problem(statusCode: 400, title: "Select an available image generation model.");
+        }
+        catch (ConversationConflictException)
+        {
+            return Problem(statusCode: 409, title: "The conversation changed. Reload before trying again.");
+        }
+        catch (ChatProviderTimeoutException)
+        {
+            return Problem(statusCode: 504, title: "Image generation timed out.");
+        }
+        catch (ChatProviderException)
+        {
+            return Problem(statusCode: 502, title: "The provider could not generate an image.");
+        }
+    }
+
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

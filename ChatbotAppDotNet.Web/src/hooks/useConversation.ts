@@ -32,6 +32,8 @@ function errorMessage(error: unknown) {
 
 export function useConversation() {
   const [models, setModels] = useState<string[]>([]);
+  const [imageModels, setImageModels] = useState<string[]>([]);
+  const chatModel = useRef("");
   const [model, setModel] = useState("");
   const selectedModel = useRef("");
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -61,6 +63,8 @@ export function useConversation() {
         ? preferred
         : available.defaultModel;
       setModels(available.models);
+      setImageModels(available.imageModels ?? []);
+      chatModel.current = available.defaultModel;
       selectModel(resolved);
       if (!id.current) {
         setPhase("ready");
@@ -90,6 +94,27 @@ export function useConversation() {
     };
     // Initial restore only; follow-up requests use the ID ref.
   }, []);
+
+  const imageMode = imageModels.includes(model);
+  const selectableModels = imageMode
+    ? imageModels
+    : models.filter((value) => !imageModels.includes(value));
+
+  function switchMode(generate: boolean) {
+    if (busy.current || generate === imageMode) return;
+    if (generate) {
+      chatModel.current = model;
+      if (imageModels.length) selectModel(imageModels[0]);
+    } else
+      selectModel(
+        models.find(
+          (value) =>
+            value === chatModel.current && !imageModels.includes(value),
+        ) ??
+          models.find((value) => !imageModels.includes(value)) ??
+          "",
+      );
+  }
 
   function selectModel(value: string) {
     selectedModel.current = value;
@@ -128,6 +153,7 @@ export function useConversation() {
       busy.current ||
       phase !== "ready" ||
       !model ||
+      (imageMode && (!prompt || images.length > 0)) ||
       (!prompt && images.length === 0) ||
       prompt.length > MAX_MESSAGE_LENGTH
     )
@@ -146,22 +172,32 @@ export function useConversation() {
         id.current = created.id;
         saveId(created.id);
       }
-      const reply = await conversationsApi.stream(
-        id.current,
-        prompt,
-        controller.signal,
-        images,
-        (text) => {
-          if (!controller.signal.aborted)
-            setPartialReply((previous) => previous + text);
-        },
-        model,
-      );
+      const generated = imageMode
+        ? await conversationsApi.generateImage(
+            id.current,
+            prompt,
+            model,
+            controller.signal,
+          )
+        : null;
+      const reply = generated
+        ? generated.content
+        : await conversationsApi.stream(
+            id.current,
+            prompt,
+            controller.signal,
+            images,
+            (text) => {
+              if (!controller.signal.aborted)
+                setPartialReply((previous) => previous + text);
+            },
+            model,
+          );
       if (controller.signal.aborted) return;
       setMessages((previous) => [
         ...previous,
         { role: "user", content: prompt, images },
-        { role: "assistant", content: reply },
+        generated ?? { role: "assistant", content: reply },
       ]);
       setDraft("");
       setImages([]);
@@ -211,7 +247,10 @@ export function useConversation() {
   }
 
   return {
-    models,
+    models: selectableModels,
+    imageMode,
+    canGenerateImages: imageModels.length > 0,
+    switchMode,
     model,
     selectModel,
     messages,

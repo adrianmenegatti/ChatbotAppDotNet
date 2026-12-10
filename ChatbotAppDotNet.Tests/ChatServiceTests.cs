@@ -131,6 +131,18 @@ public sealed class ChatServiceTests
         Assert.Equal("model-b", factory.SelectedModel);
     }
 
+    [Fact]
+    public async Task GeneratedImages_AreSuppliedAsUserImageContextForChatFollowUps()
+    {
+        var factory = new FakeFactory();
+        await new ChatService(factory).ChatAsync("What color?", [new("assistant", "Generated image.", [new("image/png", ImageAttachmentTests.Png)])]);
+        var request = Assert.Single(Assert.Single(factory.Clients).Requests);
+        Assert.Equal(ChatRole.Assistant, request[1].Role);
+        Assert.Empty(request[1].Contents.OfType<DataContent>());
+        Assert.Equal(ChatRole.User, request[2].Role);
+        Assert.Single(request[2].Contents.OfType<DataContent>());
+    }
+
     private sealed class FakeFactory : ILlmClientFactory
     {
         public List<FakeClient> Clients { get; } = [];

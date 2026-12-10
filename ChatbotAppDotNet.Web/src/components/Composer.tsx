@@ -8,6 +8,7 @@ import {
 } from "../api/types";
 
 export function Composer({
+  imageMode = false,
   images,
   onImagesChange,
   draft,
@@ -16,6 +17,7 @@ export function Composer({
   disabled,
   sending,
 }: {
+  imageMode?: boolean;
   images: ImageAttachment[];
   onImagesChange: (images: ImageAttachment[]) => void;
   draft: string;
@@ -113,31 +115,45 @@ export function Composer({
             ))}
           </div>
         )}
-        <div className="attachment-controls">
-          <input
-            ref={fileInput}
-            className="sr-only"
-            type="file"
-            multiple
-            accept={IMAGE_TYPES.join(",")}
-            aria-label="Attach images"
-            disabled={disabled || reading || images.length >= MAX_IMAGES}
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? []);
-              event.target.value = "";
-              void attach(files);
-            }}
-          />
-          <button
-            type="button"
-            className="text-button"
-            disabled={disabled || reading || images.length >= MAX_IMAGES}
-            onClick={() => fileInput.current?.click()}
-          >
-            {reading ? "Reading images…" : "+ Add images"}
-          </button>
-          <span>PNG, JPEG, WebP · Up to 4 × 5 MB</span>
-        </div>
+        {!imageMode && (
+          <div className="attachment-controls">
+            <input
+              ref={fileInput}
+              className="sr-only"
+              type="file"
+              multiple
+              accept={IMAGE_TYPES.join(",")}
+              aria-label="Attach images"
+              disabled={disabled || reading || images.length >= MAX_IMAGES}
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                void attach(files);
+              }}
+            />
+            <button
+              type="button"
+              className="text-button"
+              disabled={disabled || reading || images.length >= MAX_IMAGES}
+              onClick={() => fileInput.current?.click()}
+            >
+              {reading ? "Reading images…" : "+ Add images"}
+            </button>
+            <span>PNG, JPEG, WebP · Up to 4 × 5 MB</span>
+          </div>
+        )}
+        {imageMode && (
+          <p className="generation-help">
+            Describe a new image. One 1024 × 1024 PNG will be generated; this
+            can take a few minutes.
+          </p>
+        )}
+        {imageMode && images.length > 0 && (
+          <p role="alert" className="length-error">
+            Remove attachments or switch to Chat. Image editing is not supported
+            yet.
+          </p>
+        )}
         {imageError && (
           <p role="alert" className="length-error">
             {imageError}
@@ -150,7 +166,11 @@ export function Composer({
           id="message"
           ref={textarea}
           rows={2}
-          placeholder="Ask a question. Explore an idea."
+          placeholder={
+            imageMode
+              ? "Describe the image you want to create…"
+              : "Ask a question. Explore an idea."
+          }
           value={draft}
           onChange={(event) => onChange(event.target.value)}
           disabled={disabled}
@@ -178,11 +198,18 @@ export function Composer({
             disabled={
               disabled ||
               reading ||
+              (imageMode && (!draft.trim() || images.length > 0)) ||
               (!draft.trim() && !images.length) ||
               tooLong
             }
           >
-            {sending ? "Sending…" : "Send message"}
+            {imageMode
+              ? sending
+                ? "Generating…"
+                : "Generate image"
+              : sending
+                ? "Sending…"
+                : "Send message"}
           </button>
         </div>
       </form>

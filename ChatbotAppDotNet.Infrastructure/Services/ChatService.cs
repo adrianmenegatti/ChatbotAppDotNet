@@ -19,7 +19,15 @@ public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatServi
             new(ChatRole.System,
                 "You are a helpful chat assistant. Answer clearly and respect the question language.")
         ];
-        messages.AddRange(history.Select(message => ToMessage(new ChatRole(message.Role), message.Content, message.Images)));
+        foreach (var message in history)
+        {
+            if (message.Role == "assistant" && message.Images is { Count: > 0 })
+            {
+                messages.Add(ToMessage(ChatRole.Assistant, message.Content, null));
+                messages.Add(ToMessage(ChatRole.User, "Image generated earlier in this conversation:", message.Images));
+            }
+            else messages.Add(ToMessage(new ChatRole(message.Role), message.Content, message.Images));
+        }
         messages.Add(ToMessage(ChatRole.User, prompt, images));
         if (onDelta is not null)
         {

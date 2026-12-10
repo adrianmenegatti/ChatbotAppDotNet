@@ -16,7 +16,7 @@ public sealed class ModelsController(IModelCatalog models) : ControllerBase
         {
             var available = await models.GetModelsAsync(cancellationToken);
             var defaultModel = available.Contains(models.DefaultModel) ? models.DefaultModel : available[0];
-            return Ok(new ModelList(defaultModel, available));
+            return Ok(new ModelList(defaultModel, available, available.Where(ChatbotAppDotNet.Application.Models.ImageModels.SupportsGeneration).ToArray()));
         }
         catch (ChatProviderTimeoutException)
         {
