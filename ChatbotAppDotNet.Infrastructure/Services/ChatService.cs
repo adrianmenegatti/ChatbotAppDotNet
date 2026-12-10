@@ -1,28 +1,26 @@
+using ChatbotAppDotNet.Application.Models;
 using ChatbotAppDotNet.Application.Services;
 using Microsoft.Extensions.AI;
 
 namespace ChatbotAppDotNet.Infrastructure.Services;
 
-// One instance represents one conversation; calls within a session are sequential.
 public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatService
 {
-    private readonly List<ChatMessage> history =
-    [
-        new(ChatRole.System,
-            "You are a helpful chat assistant. Answer clearly and respect the question language.")
-    ];
-
-    public async Task<string> ChatAsync(string prompt, CancellationToken cancellationToken = default)
+    public async Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+        ArgumentNullException.ThrowIfNull(history);
         using var client = llmClientFactory.CreateChatClient();
-        var userMessage = new ChatMessage(ChatRole.User, prompt);
-        // Only commit a turn after success, so failed requests do not pollute history.
-        List<ChatMessage> messages = [.. history, userMessage];
+        List<ChatMessage> messages =
+        [
+            new(ChatRole.System,
+                "You are a helpful chat assistant. Answer clearly and respect the question language.")
+        ];
+        messages.AddRange(history.Select(message => new ChatMessage(new ChatRole(message.Role), message.Content)));
+        messages.Add(new ChatMessage(ChatRole.User, prompt));
         var response = await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        history.Add(userMessage);
-        history.AddRange(response.Messages);
         return response.Text;
     }
 }

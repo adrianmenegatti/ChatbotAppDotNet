@@ -1,0 +1,178 @@
+import { useConversation } from "./hooks/useConversation";
+import { Composer } from "./components/Composer";
+import { MessageList } from "./components/MessageList";
+import { Icon } from "./components/Icon";
+
+const suggestions = [
+  {
+    icon: "book",
+    title: "Make it clearer",
+    text: "Understand something new",
+    prompt:
+      "Explain a complex topic in simple terms. How does machine learning work?",
+  },
+  {
+    icon: "bulb",
+    title: "Explore an idea",
+    text: "Find a fresh perspective",
+    prompt:
+      "Help me brainstorm a small creative project I can finish this weekend.",
+  },
+  {
+    icon: "layers",
+    title: "Work through a problem",
+    text: "Take it one step at a time",
+    prompt:
+      "Help me break a challenging task into manageable steps. Ask me what I am working on.",
+  },
+] as const;
+
+export default function App() {
+  const chat = useConversation();
+  const sending = chat.phase === "sending";
+  const ready = chat.phase === "ready";
+  const userMessageCount = chat.messages.filter((message) => message.role === "user").length;
+  const title =
+    chat.messages.find((message) => message.role === "user")?.content ||
+    "A fresh start";
+  const hasMessages = chat.messages.length > 0 || chat.pending !== null;
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="/" aria-label="Chatbot home">
+          <span className="brand-mark">
+            <Icon name="spark" size={23} />
+          </span>
+          <span>
+            chatbot<span className="brand-period">.</span>
+          </span>
+        </a>
+        <button
+          className="new-button"
+          onClick={chat.newConversation}
+          disabled={sending}
+        >
+          <Icon name="plus" size={18} />
+          New conversation
+        </button>
+        <div className="sidebar-conversations">
+          <p className="section-label">YOUR SPACE</p>
+          <div className="conversation-card" aria-current="page">
+            <Icon name="chat" size={18} />
+            <div>
+              <strong>{title}</strong>
+              <span>
+                {chat.messages.length
+                  ? `${userMessageCount} ${userMessageCount === 1 ? "message" : "messages"} from you`
+                  : "Current conversation"}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="sidebar-note">
+          <span className="note-icon">
+            <Icon name="chat" size={20} />
+          </span>
+          <h2>Keep the thought going.</h2>
+          <p>
+            This tab remembers your conversation, so you can pick up where you
+            left off.
+          </p>
+        </div>
+        <footer className="sidebar-footer">
+          <div className="small-avatar">Y</div>
+          <div>
+            <strong>Your workspace</strong>
+            <span>A little room to think</span>
+          </div>
+        </footer>
+      </aside>
+      <main className="main-panel">
+        <header className="topbar">
+          <div>
+            <span className="breadcrumb">Workspace</span>
+            <span className="breadcrumb-divider">/</span>
+            <span>Conversation</span>
+          </div>
+          <span className="topbar-label">Your thinking space</span>
+        </header>
+        <div
+          className={`conversation-area ${hasMessages ? "has-messages" : ""}`}
+        >
+          {!hasMessages && (
+            <section className="welcome" aria-labelledby="welcome-title">
+              <div className="welcome-mark">
+                <Icon name="spark" size={38} />
+              </div>
+              <p className="eyebrow">A SPACE FOR YOUR NEXT THOUGHT</p>
+              <h1 id="welcome-title">What’s on your mind?</h1>
+              <p className="welcome-description">
+                Find a little clarity, follow your curiosity,
+                <br className="desktop-break" /> or turn a rough idea into a
+                next step.
+              </p>
+              <div className="suggestions">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion.title}
+                    className="suggestion"
+                    disabled={!ready}
+                    onClick={() => chat.setDraft(suggestion.prompt)}
+                  >
+                    <Icon name={suggestion.icon} size={22} />
+                    <strong>{suggestion.title}</strong>
+                    <span>{suggestion.text}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {hasMessages && (
+            <MessageList messages={chat.messages} pending={chat.pending} />
+          )}
+          <div className="bottom-area">
+            {chat.phase === "loading" && (
+              <p className="loading-notice" role="status">
+                Restoring your conversation…
+              </p>
+            )}
+            {chat.error && (
+              <div className="error-notice" role="alert">
+                <div>
+                  <strong>
+                    {chat.phase === "missing"
+                      ? "A fresh start?"
+                      : "Let’s try that again"}
+                  </strong>
+                  <p>{chat.error}</p>
+                </div>
+                {chat.phase === "load-error" && (
+                  <button className="text-button" onClick={chat.retryLoad}>
+                    Reload conversation
+                  </button>
+                )}
+                {chat.phase === "missing" && (
+                  <button
+                    className="text-button"
+                    onClick={chat.newConversation}
+                  >
+                    Start a new conversation
+                  </button>
+                )}
+              </div>
+            )}
+            <Composer
+              draft={chat.draft}
+              onChange={chat.setDraft}
+              onSend={() => {
+                void chat.send();
+              }}
+              disabled={!ready}
+              sending={sending}
+            />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

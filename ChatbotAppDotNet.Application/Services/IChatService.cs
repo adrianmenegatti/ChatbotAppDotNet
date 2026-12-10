@@ -1,6 +1,9 @@
+using ChatbotAppDotNet.Application.Models;
+
 namespace ChatbotAppDotNet.Application.Services;
 
 public interface IChatService
 {
-    Task<string> ChatAsync(string prompt, CancellationToken cancellationToken = default);
+    Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
+        CancellationToken cancellationToken = default);
 }

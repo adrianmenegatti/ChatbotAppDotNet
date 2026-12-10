@@ -1,0 +1,3 @@
+namespace ChatbotAppDotNet.Application.Models;
+
+public sealed record ChatHistoryMessage(string Role, string Content);

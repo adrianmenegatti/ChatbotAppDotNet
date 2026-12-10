@@ -1,0 +1,92 @@
+using ChatbotAppDotNet.Application.Models;
+using ChatbotAppDotNet.Application.Services;
+using ChatbotAppDotNet.Application.Exceptions;
+using System.ClientModel;
+using ChatbotAppDotNet.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace ChatbotAppDotNet.Infrastructure.Services;
+
+public sealed class SqliteConversationService(
+    IDbContextFactory<ChatDbContext> database, IChatService chatService, ConversationLocks locks) : IConversationService
+{
+    public async Task<ConversationSnapshot> CreateAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await database.CreateDbContextAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        var conversation = new StoredConversation { Id = Guid.NewGuid(), CreatedAtUtc = now, UpdatedAtUtc = now };
+        db.Conversations.Add(conversation);
+        await db.SaveChangesAsync(cancellationToken);
+        return new ConversationSnapshot(conversation.Id, []);
+    }
+
+    public async Task<ConversationSnapshot?> GetAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await using var db = await database.CreateDbContextAsync(cancellationToken);
+        // A single query gives a consistent conversation/transcript snapshot.
+        var conversation = await db.Conversations.AsNoTracking().Include(item => item.Messages)
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        return conversation is null ? null : new ConversationSnapshot(id, conversation.Messages.OrderBy(message => message.Sequence)
+            .Select(message => new ChatHistoryMessage(message.Role, message.Content)).ToArray());
+    }
+
+    public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        using var lease = await locks.AcquireAsync(id, cancellationToken);
+        await using var db = await database.CreateDbContextAsync(cancellationToken);
+        var conversation = await db.Conversations.Include(item => item.Messages)
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (conversation is null) return null;
+        var history = conversation.Messages.OrderBy(item => item.Sequence)
+            .Select(item => new ChatHistoryMessage(item.Role, item.Content)).ToArray();
+
+        // Do not hold a database transaction open while waiting for the provider.
+        string reply;
+        try
+        {
+            reply = await chatService.ChatAsync(message, history, cancellationToken);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ChatProviderTimeoutException(exception);
+        }
+        catch (Exception exception) when (exception is ClientResultException or HttpRequestException or AggregateException)
+        {
+            throw new ChatProviderException(exception);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        var sequence = conversation.Messages.Count == 0 ? 0 : conversation.Messages.Max(item => item.Sequence) + 1;
+        var now = DateTime.UtcNow;
+        db.Messages.Add(new StoredMessage
+        {
+            Id = Guid.NewGuid(), ConversationId = id, Sequence = sequence,
+            Role = "user", Content = message, CreatedAtUtc = now
+        });
+        db.Messages.Add(new StoredMessage
+        {
+            Id = Guid.NewGuid(), ConversationId = id, Sequence = sequence + 1,
+            Role = "assistant", Content = reply, CreatedAtUtc = now
+        });
+        conversation.UpdatedAtUtc = now;
+        conversation.Version++;
+        try
+        {
+            // EF saves both messages and metadata in one transaction.
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConversationConflictException(exception);
+        }
+        return reply;
+    }
+
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        using var lease = await locks.AcquireAsync(id, cancellationToken);
+        await using var db = await database.CreateDbContextAsync(cancellationToken);
+        // SQLite's foreign key cascade also removes all stored messages.
+        return await db.Conversations.Where(item => item.Id == id).ExecuteDeleteAsync(cancellationToken) > 0;
+    }
+}

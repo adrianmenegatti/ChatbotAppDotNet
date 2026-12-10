@@ -1,8 +1,23 @@
 # ChatbotAppDotNet
 
 A .NET 10 conversational chatbot with a controller-based REST API and a CLI client.
-The API owns LLM access and in-memory conversation history. The CLI only calls HTTP
+The API owns LLM access and SQLite conversation history. The CLI only calls HTTP
 endpoints; it has no provider dependencies or credentials.
+
+## Project boundaries
+
+- **Application** defines `IConversationService`, conversation snapshots, and application
+  exceptions. Its conversation API has no EF Core or HTTP DTO dependencies.
+- **Infrastructure** implements `SqliteConversationService`, EF persistence/migrations,
+  conversation locking, and provider adapters. Provider-specific failures are translated
+  into application exceptions here.
+- **API** controllers depend on `IConversationService`, map application results to
+  transport DTOs, and choose HTTP status codes. Startup calls Infrastructure registration
+  and initialization helpers; it contains no DbContext or EF operations.
+- **Contracts** defines the HTTP request/response DTOs shared with the CLI.
+
+Controller tests use a fake application service and require no database. Persistence
+and concurrency tests exercise the Infrastructure implementation with real SQLite.
 
 ## Local setup
 
@@ -34,6 +49,56 @@ follow-ups. Blank lines are ignored; `exit` (case-insensitive) or EOF exits. Err
 return code 1, and user cancellation returns 130. Exiting the CLI does not delete
 the conversation on the API. The CLI HTTP timeout is two minutes.
 
+## React web client
+
+`ChatbotAppDotNet.Web` is a React + TypeScript + Vite client in the same repository.
+It uses the same REST endpoints as the CLI, without referencing .NET projects or
+containing provider credentials. It has its own npm build and is not included in
+`dotnet build`.
+
+With Node.js 22.12+ (Node 24 recommended) installed, start the API as above, then
+run in a separate terminal:
+
+```sh
+cd ChatbotAppDotNet.Web
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite forwards `/api` requests to
+`http://localhost:5050`. To use another API address, copy `.env.example` to
+`.env.local`, set `CHAT_API_TARGET`, and restart Vite. This setting configures the
+server-side development proxy; never put API keys in frontend environment variables.
+
+The UI supports one active conversation, follow-up messages, Markdown responses,
+copying responses, and a new-conversation action. Enter sends; Shift+Enter inserts
+a newline. Sending is disabled while a request is pending. A failed send preserves
+the draft and refreshes server history before another send is allowed.
+
+Only the conversation ID is stored in `sessionStorage`. Refreshing the page reloads
+its transcript from the API; closing the tab ends that browser session. An unknown
+or deleted conversation offers a fresh start. Starting a new conversation does not
+delete the old conversation from SQLite. There is no conversation list yet.
+
+```sh
+npm test            # component and HTTP client tests, no running API required
+npm run build       # TypeScript checking and production assets in dist/
+npm run preview     # preview built assets locally on port 4173, with the API proxy
+```
+
+For deployment, serve the contents of `dist/` and route `/api` to the .NET API on
+the same origin. Vite's development proxy is not included in production assets.
+A separate-origin deployment would require an explicit CORS policy on the API.
+The current API's local-development authentication limitations still apply.
+
+Frontend structure:
+
+- `src/api`: transport types and HTTP requests.
+- `src/hooks`: conversation lifecycle, refresh recovery, and pending/error state.
+- `src/components`: message rendering, composer, and shared icons.
+- `src/App.tsx`: page layout and conversation controls.
+- `src/styles.css`: responsive layout and visual styling.
+
 ## REST endpoints
 
 All paths are relative to the API base URL. Requests and responses use JSON.
@@ -53,6 +118,7 @@ included in the public transcript.
 Send a message with `{"message":"Hello"}`; the response is `{"reply":"Hi!"}`.
 The server trims messages, rejects blank messages, and limits them to 16,000
 characters. Invalid bodies produce HTTP 400; unknown/deleted IDs produce 404.
+Conflicting concurrent updates return 409 (reload the conversation before retrying).
 Provider failures return 502, and provider timeouts return 504, with Problem Details
 responses that omit provider exception details. Client disconnect cancellation is
 passed to the LLM. Failed or cancelled turns are not saved.
@@ -63,13 +129,66 @@ with GET. The contracts project contains transport DTOs only, with no LLM types.
 For a browser UI on another origin, configure an explicit CORS policy or use a
 same-origin reverse proxy when adding that client.
 
+## SQLite storage and migrations
+
+Conversations and messages are stored with EF Core in
+`ChatbotAppDotNet.Api/App_Data/chatbot.db`. The API creates the directory and applies
+committed migrations on startup by default. Relative database paths are resolved
+against the API content root, so running from the repository root or API directory
+uses the same file. Database files and SQLite journals are ignored by Git.
+
+Configure `ConnectionStrings:ChatDatabase` or the `ConnectionStrings__ChatDatabase`
+environment variable to use another database file. For deployment, use an absolute
+path on persistent storage. The database contains conversation text, not API keys.
+
+`Conversations` stores the ID, UTC creation/update times, and a concurrency version.
+`Messages` stores role, content, timestamp, and a unique sequence within the
+conversation. The server loads history for every request; `ChatService` itself is
+stateless. Both sides of a completed turn and the conversation metadata are saved
+in one transaction. Failures or cancellation before saving leave history unchanged.
+Deletion cascades to the conversation's messages. System instructions are supplied
+by the application rather than persisted as user-visible messages.
+
+The initial migration and EF model snapshot are under
+`ChatbotAppDotNet.Infrastructure/Persistence/Migrations`. Tests apply those actual
+migrations to temporary SQLite files, including reopening files to check persistence.
+No EF InMemory provider or `EnsureCreated` is used.
+
+For explicit migration management, use a .NET 10 `dotnet-ef` tool (matching the EF
+Core package version, currently 10.0.4, is recommended). From the repository root:
+
+```sh
+# Install once if the tool is not already available:
+dotnet tool install --global dotnet-ef --version 10.0.4
+
+# Apply committed migrations without starting the API or configuring LLM credentials:
+dotnet ef database update --project ChatbotAppDotNet.Infrastructure
+
+# After changing the EF model, generate and review a new migration:
+dotnet ef migrations add DescribeSchemaChange --project ChatbotAppDotNet.Infrastructure --output-dir Persistence/Migrations
+```
+
+The design-time factory defaults to the same API `App_Data/chatbot.db` path and
+honors `ConnectionStrings__ChatDatabase`. If you change the connection string only
+in API JSON settings, pass that target explicitly to `database update` using
+`--connection "Data Source=/absolute/path/chatbot.db"`. Back up existing databases
+before schema changes. To manage migrations separately during deployment, set
+`Database__ApplyMigrationsOnStartup=false` and apply them before starting the API.
+
 ## Current scope
 
-Conversations are isolated and kept in memory on a single API instance. Requests
-within one conversation are serialized to preserve ordering; separate conversations
-can proceed independently. API restarts clear all history. There is no automatic
-expiry, database persistence, history trimming, streaming, or model selection yet.
-Long histories consume more tokens and can reach the model's context limit.
+Conversations now survive API restarts. Requests within one conversation are
+serialized within the server process, with idle locks removed afterwards. A
+concurrency version also rejects stale writes from another process instead of
+silently appending an answer generated against outdated history. No database
+transaction is held while waiting for an LLM response.
+
+The intended deployment remains a single API instance with SQLite on local disk.
+There is no automatic expiry, history trimming, streaming, or model selection yet.
+Long histories consume more tokens and can reach the model's context limit. The
+CLI starts a new conversation each run; API clients can resume an existing ID.
+Old conversations from the previous in-memory implementation cannot be recovered
+after that server stops.
 
 This is a local-development API with no authentication or conversation ownership
 checks. Before deploying a shared service, add authentication/authorization,
@@ -83,7 +202,8 @@ dotnet build ChatbotAppDotNet.sln
 dotnet test ChatbotAppDotNet.sln
 ```
 
-Unit tests use fake chat clients and HTTP handlers, so no provider API key or live
+Tests use fake chat clients, HTTP handlers, and temporary SQLite databases, so no provider API key or live
 LLM calls are needed. They cover history, cancellation, failures, configuration,
 conversation isolation and ordering, controller results, request validation, and
-the CLI's HTTP client.
+the CLI's HTTP client. Persistence tests cover restart recovery, atomic rollback,
+cascade deletion, cancellation, and concurrent updates.

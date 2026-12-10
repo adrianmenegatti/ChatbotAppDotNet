@@ -1,5 +1,6 @@
-using System.ClientModel;
-using ChatbotAppDotNet.Api.Services;
+using ChatbotAppDotNet.Application.Exceptions;
+using ChatbotAppDotNet.Application.Models;
+using ChatbotAppDotNet.Application.Services;
 using ChatbotAppDotNet.Contracts;
 using Microsoft.AspNetCore.Mvc;
 
@@ -7,14 +8,14 @@ namespace ChatbotAppDotNet.Api.Controllers;
 
 [ApiController]
 [Route("api/conversations")]
-public sealed class ConversationsController(ConversationStore conversations) : ControllerBase
+public sealed class ConversationsController(IConversationService conversations) : ControllerBase
 {
     [HttpPost]
     [ProducesResponseType<Conversation>(StatusCodes.Status201Created)]
-    public ActionResult<Conversation> Create()
+    public async Task<ActionResult<Conversation>> Create(CancellationToken cancellationToken)
     {
-        var conversation = conversations.Create();
-        return CreatedAtAction(nameof(Get), new { id = conversation.Id }, conversation);
+        var conversation = await conversations.CreateAsync(cancellationToken);
+        return CreatedAtAction(nameof(Get), new { id = conversation.Id }, ToContract(conversation));
     }
 
     [HttpGet("{id:guid}")]
@@ -23,13 +24,14 @@ public sealed class ConversationsController(ConversationStore conversations) : C
     public async Task<ActionResult<Conversation>> Get(Guid id, CancellationToken cancellationToken)
     {
         var conversation = await conversations.GetAsync(id, cancellationToken);
-        return conversation is null ? NotFound() : Ok(conversation);
+        return conversation is null ? NotFound() : Ok(ToContract(conversation));
     }
 
     [HttpPost("{id:guid}/messages")]
     [ProducesResponseType<SendMessageResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<SendMessageResponse>> Send(
@@ -38,14 +40,19 @@ public sealed class ConversationsController(ConversationStore conversations) : C
         try
         {
             var response = await conversations.SendAsync(id, request.Message.Trim(), cancellationToken);
-            return response is null ? NotFound() : Ok(response);
+            return response is null ? NotFound() : Ok(new SendMessageResponse(response));
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (ConversationConflictException)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "The conversation changed.", detail: "Reload the conversation before sending another message.");
+        }
+        catch (ChatProviderTimeoutException)
         {
             return Problem(statusCode: StatusCodes.Status504GatewayTimeout,
                 title: "The language model request timed out.");
         }
-        catch (Exception exception) when (exception is ClientResultException or HttpRequestException or AggregateException)
+        catch (ChatProviderException)
         {
             return Problem(statusCode: StatusCodes.Status502BadGateway,
                 title: "The language model request failed.",
@@ -58,4 +65,7 @@ public sealed class ConversationsController(ConversationStore conversations) : C
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken) =>
         await conversations.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
+    private static Conversation ToContract(ConversationSnapshot conversation) =>
+        new(conversation.Id, conversation.Messages.Select(message =>
+            new ConversationMessage(message.Role, message.Content)).ToArray());
 }

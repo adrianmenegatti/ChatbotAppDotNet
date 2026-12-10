@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from "react";
+import { ApiError, conversationsApi } from "../api/conversations";
+import { MAX_MESSAGE_LENGTH, type ConversationMessage } from "../api/types";
+
+export const SESSION_KEY = "chatbot.conversation-id";
+type Phase = "loading" | "ready" | "sending" | "missing" | "load-error";
+function storedId(): string | null {
+  try {
+    return sessionStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+function saveId(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(SESSION_KEY, id);
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* Chat still works when storage is disabled. */
+  }
+}
+function errorMessage(error: unknown) {
+  return error instanceof ApiError
+    ? error.message
+    : "Something went wrong. Please try again.";
+}
+
+export function useConversation() {
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const id = useRef<string | null>(storedId());
+  const active = useRef<AbortController | null>(null);
+  const busy = useRef(false);
+
+  async function load(signal: AbortSignal) {
+    if (!id.current) {
+      setPhase("ready");
+      return;
+    }
+    setPhase("loading");
+    setError(null);
+    try {
+      const saved = await conversationsApi.get(id.current, signal);
+      if (signal.aborted) return;
+      setMessages(saved.messages);
+      setPhase("ready");
+    } catch (failure) {
+      if (signal.aborted) return;
+      setError(errorMessage(failure));
+      setPhase(
+        failure instanceof ApiError && failure.status === 404
+          ? "missing"
+          : "load-error",
+      );
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    void load(controller.signal);
+    return () => {
+      active.current?.abort();
+    };
+    // Initial restore only; follow-up requests use the ID ref.
+  }, []);
+
+  function retryLoad() {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    void load(controller.signal);
+  }
+
+  function newConversation() {
+    if (busy.current) return;
+    active.current?.abort();
+    id.current = null;
+    saveId(null);
+    setMessages([]);
+    setError(null);
+    setPending(null);
+    setPhase("ready");
+    // Retain an unsent draft, including a failed send, so starting over never loses it.
+  }
+
+  async function send() {
+    const prompt = draft.trim();
+    if (
+      busy.current ||
+      phase !== "ready" ||
+      !prompt ||
+      prompt.length > MAX_MESSAGE_LENGTH
+    )
+      return;
+    busy.current = true;
+    const controller = new AbortController();
+    active.current = controller;
+    setError(null);
+    setPhase("sending");
+    setPending(prompt);
+    try {
+      if (!id.current) {
+        const created = await conversationsApi.create(controller.signal);
+        if (controller.signal.aborted) return;
+        id.current = created.id;
+        saveId(created.id);
+      }
+      const reply = await conversationsApi.send(
+        id.current,
+        prompt,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setMessages((previous) => [
+        ...previous,
+        { role: "user", content: prompt },
+        { role: "assistant", content: reply },
+      ]);
+      setDraft("");
+      setPhase("ready");
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      setError(errorMessage(failure));
+      if (failure instanceof ApiError && failure.status === 404) {
+        setPhase("missing");
+      } else if (id.current) {
+        // A dropped HTTP response can still have committed on the server. Reconcile
+        // before enabling another send, rather than automatically retrying a POST.
+        try {
+          const saved = await conversationsApi.get(
+            id.current,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          setMessages(saved.messages);
+          setPhase("ready");
+          if (failure instanceof ApiError && [0, 504].includes(failure.status))
+            setError(
+              `${errorMessage(failure)} History has been refreshed; review it before sending again.`,
+            );
+        } catch (reloadFailure) {
+          if (controller.signal.aborted) return;
+          setError(
+            "We could not refresh this conversation. Your draft is still here. Reload it before sending again.",
+          );
+          setPhase(
+            reloadFailure instanceof ApiError && reloadFailure.status === 404
+              ? "missing"
+              : "load-error",
+          );
+        }
+      } else {
+        setPhase("ready");
+      }
+    } finally {
+      if (!controller.signal.aborted) setPending(null);
+      busy.current = false;
+    }
+  }
+
+  return {
+    messages,
+    draft,
+    setDraft,
+    phase,
+    error,
+    pending,
+    send,
+    newConversation,
+    retryLoad,
+  };
+}

@@ -61,3 +61,13 @@ ChatbotAppDotNet.Cli/appsettings.Development.json
 .idea/
 *.DotSettings.user
 ChatbotAppDotNet.Api/appsettings.Development.json
+
+# Local SQLite databases and journals
+**/App_Data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+
+# EF design tooling can emit Windows-style build paths on Unix
+[Bb]in\\*/
