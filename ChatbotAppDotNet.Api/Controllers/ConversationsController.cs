@@ -43,8 +43,12 @@ public sealed class ConversationsController(IConversationService conversations) 
         try
         {
             var response = await conversations.SendAsync(id, request.Message?.Trim() ?? string.Empty, cancellationToken,
-                request.Images?.Select(image => new ChatImage(image.MediaType, image.Base64Data)).ToArray());
+                request.Images?.Select(image => new ChatImage(image.MediaType, image.Base64Data)).ToArray(), model: request.Model);
             return response is null ? NotFound() : Ok(new SendMessageResponse(response));
+        }
+        catch (InvalidModelException)
+        {
+            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Select a model available on this server.");
         }
         catch (ConversationConflictException)
         {
@@ -74,7 +78,7 @@ public sealed class ConversationsController(IConversationService conversations) 
         {
             var reply = await conversations.SendAsync(id, request.Message?.Trim() ?? string.Empty,
                 cancellationToken, request.Images?.Select(image => new ChatImage(image.MediaType, image.Base64Data)).ToArray(),
-                (text, token) => WriteEventAsync("delta", new { text }, token));
+                (text, token) => WriteEventAsync("delta", new { text }, token), request.Model);
             if (reply is null) return NotFound();
             // Completion is acknowledged only after the whole turn has committed to storage.
             await WriteEventAsync("done", new { reply }, cancellationToken);
@@ -84,10 +88,11 @@ public sealed class ConversationsController(IConversationService conversations) 
         {
             return new EmptyResult();
         }
-        catch (Exception exception) when (exception is ConversationConflictException or ChatProviderTimeoutException or ChatProviderException)
+        catch (Exception exception) when (exception is InvalidModelException or ConversationConflictException or ChatProviderTimeoutException or ChatProviderException)
         {
             var status = exception switch
             {
+                InvalidModelException => StatusCodes.Status400BadRequest,
                 ConversationConflictException => StatusCodes.Status409Conflict,
                 ChatProviderTimeoutException => StatusCodes.Status504GatewayTimeout,
                 _ => StatusCodes.Status502BadGateway

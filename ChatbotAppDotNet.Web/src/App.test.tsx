@@ -20,6 +20,7 @@ vi.mock("./api/conversations", async (importOriginal) => {
       get: vi.fn(),
       send: vi.fn(),
       stream: vi.fn(),
+      models: vi.fn(),
     },
   };
 });
@@ -34,6 +35,10 @@ async function ready() {
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
+  api.models.mockResolvedValue({
+    defaultModel: "model-a",
+    models: ["model-a", "model-b"],
+  });
   api.create.mockResolvedValue({ id, messages: [] });
   api.stream.mockResolvedValue("Hello back");
   api.get.mockResolvedValue({ id, messages: [] });
@@ -75,6 +80,7 @@ describe("conversation UI", () => {
       expect.any(AbortSignal),
       [],
       expect.any(Function),
+      "model-a",
     );
     expect(api.stream).toHaveBeenNthCalledWith(
       2,
@@ -83,6 +89,7 @@ describe("conversation UI", () => {
       expect.any(AbortSignal),
       [],
       expect.any(Function),
+      "model-a",
     );
   });
 
@@ -282,6 +289,7 @@ it("encodes an image, sends without text, and keeps it in the transcript", async
     expect.any(AbortSignal),
     [{ mediaType: "image/png", base64Data: "iVBORw0KGgo=" }],
     expect.any(Function),
+    "model-a",
   );
   expect(screen.queryByAltText("Selected image 1")).not.toBeInTheDocument();
   expect(screen.getByAltText("Attached image 1")).toBeInTheDocument();
@@ -384,4 +392,51 @@ it("discards interrupted partial text and retains the draft for retry", async ()
   expect(screen.queryByText("Unsaved partial")).not.toBeInTheDocument();
   expect(screen.getByRole("textbox")).toHaveValue("Keep me");
   expect(api.get).toHaveBeenCalledTimes(1);
+});
+
+it("selects a model for the next turn and keeps it while starting a new conversation", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await ready();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Model" }),
+    "model-b",
+  );
+  await user.type(screen.getByRole("textbox"), "Hello{Enter}");
+  await screen.findByText("Hello back");
+  expect(api.stream).toHaveBeenCalledWith(
+    id,
+    "Hello",
+    expect.any(AbortSignal),
+    [],
+    expect.any(Function),
+    "model-b",
+  );
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue(
+    "model-b",
+  );
+  expect(sessionStorage.getItem("chatbot.selected-model")).toBe("model-b");
+});
+it("falls back to the default when the remembered model is no longer available", async () => {
+  sessionStorage.setItem("chatbot.selected-model", "removed-model");
+  render(<App />);
+  await ready();
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue(
+    "model-a",
+  );
+});
+it("blocks sends when discovery fails and allows retry", async () => {
+  api.models.mockRejectedValueOnce(
+    new ApiError(0, "Could not load available models"),
+  );
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByRole("alert");
+  expect(screen.getByRole("textbox")).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Reload conversation" }));
+  await ready();
+  expect(screen.getByRole("combobox", { name: "Model" })).toHaveValue(
+    "model-a",
+  );
 });

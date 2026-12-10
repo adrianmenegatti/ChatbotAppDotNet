@@ -50,7 +50,7 @@ internal sealed class StubChat : IChatService
 
     public Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
         CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null,
-        Func<string, CancellationToken, Task>? onDelta = null)
+        Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Histories.Add(history.ToArray());

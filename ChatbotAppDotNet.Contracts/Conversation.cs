@@ -13,6 +13,9 @@ public sealed class SendMessageRequest : IValidatableObject
     public const int MaxImageBytes = 5 * 1024 * 1024;
     public const int MaxBase64Length = ((MaxImageBytes + 2) / 3) * 4;
 
+    [StringLength(200, MinimumLength = 1)]
+    public string? Model { get; init; }
+
     [StringLength(16000)]
     public string? Message { get; init; } = string.Empty;
     public List<ImageAttachment>? Images { get; set; }

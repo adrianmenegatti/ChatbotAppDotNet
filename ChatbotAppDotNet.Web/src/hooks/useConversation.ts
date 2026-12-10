@@ -6,6 +6,7 @@ import {
   type ImageAttachment,
 } from "../api/types";
 
+export const MODEL_KEY = "chatbot.selected-model";
 export const SESSION_KEY = "chatbot.conversation-id";
 type Phase = "loading" | "ready" | "sending" | "missing" | "load-error";
 function storedId(): string | null {
@@ -30,6 +31,9 @@ function errorMessage(error: unknown) {
 }
 
 export function useConversation() {
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState("");
+  const selectedModel = useRef("");
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<ImageAttachment[]>([]);
@@ -42,13 +46,26 @@ export function useConversation() {
   const busy = useRef(false);
 
   async function load(signal: AbortSignal) {
-    if (!id.current) {
-      setPhase("ready");
-      return;
-    }
     setPhase("loading");
     setError(null);
     try {
+      const available = await conversationsApi.models(signal);
+      if (signal.aborted) return;
+      let preferred = selectedModel.current;
+      try {
+        preferred ||= sessionStorage.getItem(MODEL_KEY) ?? "";
+      } catch {
+        /* Optional preference. */
+      }
+      const resolved = available.models.includes(preferred)
+        ? preferred
+        : available.defaultModel;
+      setModels(available.models);
+      selectModel(resolved);
+      if (!id.current) {
+        setPhase("ready");
+        return;
+      }
       const saved = await conversationsApi.get(id.current, signal);
       if (signal.aborted) return;
       setMessages(saved.messages);
@@ -74,6 +91,16 @@ export function useConversation() {
     // Initial restore only; follow-up requests use the ID ref.
   }, []);
 
+  function selectModel(value: string) {
+    selectedModel.current = value;
+    setModel(value);
+    try {
+      sessionStorage.setItem(MODEL_KEY, value);
+    } catch {
+      /* Optional preference. */
+    }
+  }
+
   function retryLoad() {
     active.current?.abort();
     const controller = new AbortController();
@@ -89,7 +116,9 @@ export function useConversation() {
     setMessages([]);
     setError(null);
     setPending(null);
-    setPhase("ready");
+    setPhase(models.length ? "ready" : "load-error");
+    if (!models.length)
+      setError("Could not load available models. Please retry.");
     // Retain an unsent draft, including a failed send, so starting over never loses it.
   }
 
@@ -98,6 +127,7 @@ export function useConversation() {
     if (
       busy.current ||
       phase !== "ready" ||
+      !model ||
       (!prompt && images.length === 0) ||
       prompt.length > MAX_MESSAGE_LENGTH
     )
@@ -125,6 +155,7 @@ export function useConversation() {
           if (!controller.signal.aborted)
             setPartialReply((previous) => previous + text);
         },
+        model,
       );
       if (controller.signal.aborted) return;
       setMessages((previous) => [
@@ -180,6 +211,9 @@ export function useConversation() {
   }
 
   return {
+    models,
+    model,
+    selectModel,
     messages,
     draft,
     setDraft,

@@ -96,7 +96,22 @@ export default function App() {
             <span className="breadcrumb-divider">/</span>
             <span>Conversation</span>
           </div>
-          <span className="topbar-label">Your thinking space</span>
+          <label className="model-selector">
+            <span>Model</span>
+            <select
+              aria-label="Model"
+              value={chat.model}
+              disabled={!ready || !chat.models.length}
+              onChange={(event) => chat.selectModel(event.target.value)}
+            >
+              {!chat.models.length && <option value="">Loading models…</option>}
+              {chat.models.map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
+              ))}
+            </select>
+          </label>
         </header>
         <div
           className={`conversation-area ${hasMessages ? "has-messages" : ""}`}

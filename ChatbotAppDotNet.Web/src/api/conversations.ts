@@ -16,7 +16,7 @@ export class ApiError extends Error {
 }
 
 const errors: Record<number, string> = {
-  400: "This message could not be accepted. Check its text and image attachments and try again.",
+  400: "This message could not be accepted. Check the selected model, text and image attachments and try again.",
   413: "These attachments are too large. Remove an image and try again.",
   404: "This conversation is no longer available. Start a new one to continue.",
   409: "The conversation changed while you were sending. Review the refreshed history before trying again.",
@@ -97,6 +97,7 @@ async function streamReply(
   signal: AbortSignal | undefined,
   images: ImageAttachment[] | undefined,
   onDelta: (text: string) => void,
+  model?: string,
 ): Promise<string> {
   const streamSignal = AbortSignal.any([
     ...(signal ? [signal] : []),
@@ -114,6 +115,7 @@ async function streamReply(
         },
         body: JSON.stringify({
           message,
+          ...(model ? { model } : {}),
           ...(images?.length ? { images } : {}),
         }),
       },
@@ -189,6 +191,33 @@ async function streamReply(
 
 export const conversationsApi = {
   stream: streamReply,
+  async models(
+    signal?: AbortSignal,
+  ): Promise<{ defaultModel: string; models: string[] }> {
+    try {
+      const response = await fetch("/api/models", {
+        signal: AbortSignal.any([
+          ...(signal ? [signal] : []),
+          AbortSignal.timeout(15_000),
+        ]),
+      });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (
+        typeof data?.defaultModel !== "string" ||
+        !Array.isArray(data.models) ||
+        !data.models.every(
+          (model: unknown) => typeof model === "string" && model.length > 0,
+        ) ||
+        !data.models.includes(data.defaultModel)
+      )
+        throw new Error();
+      return data;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw new ApiError(0, "Could not load available models. Please retry.");
+    }
+  },
   async create(signal?: AbortSignal): Promise<Conversation> {
     return conversation(await request("", "POST", signal));
   },

@@ -272,3 +272,23 @@ which is why the client reconciles before retrying. Browser requests retain the 
 When deploying behind a reverse proxy, disable response buffering for this endpoint
 and allow sufficient streaming timeouts. The API flushes each event and sets
 `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`.
+
+### Model selection
+
+The React header offers a **Model** selector for the next message. The API discovers
+available IDs from the configured provider's `/models` endpoint (relative to
+`Llm:Endpoint`), using `Llm:ApiKey` on the server. `GET /api/models` returns only
+`{ "defaultModel": "...", "models": ["..."] }`; credentials never reach the browser.
+The provider list is cached for one minute. Failed/empty discovery results show a
+retry action rather than an invented list.
+
+`Llm:Model` remains the default. If it is absent from the provider list, the selector
+starts with the first available ID. Both message endpoints accept an optional `model`
+field, and explicitly selected IDs are checked against the provider list. Omitting
+`model` preserves the existing CLI behavior and uses `Llm:Model` without discovery.
+
+The tab remembers its choice in session storage. Switching models keeps the existing
+conversation history and images; the choice is disabled while a reply is streaming.
+The choice applies per request and does not change server configuration. The provider
+list does not reliably advertise chat/image capabilities: choose a model that supports
+the inputs you send. Provider rejection leaves your draft available for retry.

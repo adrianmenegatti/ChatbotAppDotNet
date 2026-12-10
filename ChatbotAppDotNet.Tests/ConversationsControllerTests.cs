@@ -179,7 +179,7 @@ public sealed class ConversationsControllerTests
         public Task<ConversationSnapshot?> GetAsync(Guid id, CancellationToken token) =>
             Task.FromResult<ConversationSnapshot?>(Missing ? null : new(Id, [new("user", "Hello")]));
         public Task<string?> SendAsync(Guid id, string message, CancellationToken token, IReadOnlyList<ChatImage>? images = null,
-        Func<string, CancellationToken, Task>? onDelta = null)
+        Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
         {
             LastSend = (id, message, token);
             if (onDelta is not null && StreamHandler is not null) return StreamHandler(onDelta, token);

@@ -123,15 +123,25 @@ public sealed class ChatServiceTests
         Assert.True(Assert.Single(factory.Clients).Disposed);
     }
 
+    [Fact]
+    public async Task ChatAsync_ForwardsSelectedModelToFactory()
+    {
+        var factory = new FakeFactory();
+        await new ChatService(factory).ChatAsync("Hello", [], model: "model-b");
+        Assert.Equal("model-b", factory.SelectedModel);
+    }
+
     private sealed class FakeFactory : ILlmClientFactory
     {
         public List<FakeClient> Clients { get; } = [];
+        public string? SelectedModel { get; private set; }
         public Exception? Failure { get; set; }
-        public IChatClient CreateChatClient()
+        public Task<IChatClient> CreateChatClientAsync(string? model = null, CancellationToken cancellationToken = default)
         {
+            SelectedModel = model;
             var client = new FakeClient { Failure = Failure };
             Clients.Add(client);
-            return client;
+            return Task.FromResult<IChatClient>(client);
         }
     }
 

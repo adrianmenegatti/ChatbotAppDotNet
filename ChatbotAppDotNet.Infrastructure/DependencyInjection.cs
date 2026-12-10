@@ -18,6 +18,10 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(LlmOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<LlmOptions>, LlmOptionsValidator>();
+        services.AddHttpClient("ModelDiscovery", client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddSingleton<IModelCatalog>(provider => new ModelCatalog(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("ModelDiscovery"),
+            provider.GetRequiredService<IOptions<LlmOptions>>()));
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
         services.AddTransient<IChatService, ChatService>();
         services.AddSingleton<ConversationLocks>();

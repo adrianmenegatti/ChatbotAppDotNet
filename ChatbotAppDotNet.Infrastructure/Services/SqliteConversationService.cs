@@ -32,7 +32,7 @@ public sealed class SqliteConversationService(
     }
 
     public async Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null,
-        Func<string, CancellationToken, Task>? onDelta = null)
+        Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
     {
         if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(message);
         using var lease = await locks.AcquireAsync(id, cancellationToken);
@@ -47,7 +47,7 @@ public sealed class SqliteConversationService(
         string reply;
         try
         {
-            reply = await chatService.ChatAsync(message, history, cancellationToken, images, onDelta);
+            reply = await chatService.ChatAsync(message, history, cancellationToken, images, onDelta, model);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {

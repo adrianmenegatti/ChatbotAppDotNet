@@ -4,5 +4,5 @@ namespace ChatbotAppDotNet.Application.Services;
 
 public interface ILlmClientFactory
 {
-    IChatClient CreateChatClient();
+    Task<IChatClient> CreateChatClientAsync(string? model = null, CancellationToken cancellationToken = default);
 }

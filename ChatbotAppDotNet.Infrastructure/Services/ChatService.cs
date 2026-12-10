@@ -9,11 +9,11 @@ public sealed class ChatService(ILlmClientFactory llmClientFactory) : IChatServi
 {
     public async Task<string> ChatAsync(string prompt, IReadOnlyList<ChatHistoryMessage> history,
         CancellationToken cancellationToken = default, IReadOnlyList<ChatImage>? images = null,
-        Func<string, CancellationToken, Task>? onDelta = null)
+        Func<string, CancellationToken, Task>? onDelta = null, string? model = null)
     {
         if (images is not { Count: > 0 }) ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentNullException.ThrowIfNull(history);
-        using var client = llmClientFactory.CreateChatClient();
+        using var client = await llmClientFactory.CreateChatClientAsync(model, cancellationToken);
         List<ChatMessage> messages =
         [
             new(ChatRole.System,

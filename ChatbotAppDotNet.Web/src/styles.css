@@ -904,3 +904,25 @@ svg {
   font-size: 11px;
   color: #777181;
 }
+
+.model-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+.model-selector select {
+  max-width: min(250px, 45vw);
+  min-width: 0;
+  border: 1px solid #ded9e9;
+  border-radius: 8px;
+  padding: 8px;
+  background: white;
+  color: #514078;
+  font: inherit;
+}
+.model-selector select:focus-visible {
+  outline: 2px solid #7961cf;
+  outline-offset: 2px;
+}

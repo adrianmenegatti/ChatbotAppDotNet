@@ -9,6 +9,6 @@ public interface IConversationService
     // Null means the conversation does not exist. Deltas are provisional until this task succeeds.
     // Failed or cancelled generation does not persist a partial turn.
     Task<string?> SendAsync(Guid id, string message, CancellationToken cancellationToken, IReadOnlyList<ChatImage>? images = null,
-        Func<string, CancellationToken, Task>? onDelta = null);
+        Func<string, CancellationToken, Task>? onDelta = null, string? model = null);
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken);
 }
